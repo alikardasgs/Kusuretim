@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Saka &amp; Kanarya Üretim Pro</title>
+  <meta name="description" content="Saka ve kanarya çiftleri, kuluçka takvimi, günlük bakım ve JSON yedekleme takip uygulaması.">
+  <meta name="theme-color" content="#163024">
+
+  <!-- iOS Safari Ana Ekrana Ekle (PWA) Desteği -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Üretim Pro">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- Üst Başlık -->
+    <header class="app-header">
+      <div class="header-brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 7h.01"/>
+            <path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"/>
+            <path d="m20 7 2 .5-2 .5"/>
+            <path d="M10 18v3"/>
+            <path d="M14 17.75V21"/>
+            <path d="M7 18a6 6 0 0 0 3.84-10.61"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Saka &amp; Kanarya</h1>
+          <p id="headerSubtitle">Üretim Pro • Yükleniyor...</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="sync-pill-btn hidden" id="headerSyncBtn" title="Google E-Tablo Eşitleme">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span id="headerSyncLabel">Bulut</span>
+        </button>
+        <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Karanlık / Aydınlık mod değiştir" title="Tema Değiştir">
+          <svg id="themeIconSun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg id="themeIconMoon" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Kısıtlı Depolama Uyarısı (Google Sites / Sandbox Iframe durumları için) -->
+    <div id="storageAlert" class="storage-alert hidden" role="status">
+      <div class="storage-alert-text">
+        <strong>Kısıtlı Depolama Modu:</strong> Bu gömülü pencerede tarayıcı hafızası oturum sonunda silinebilir. Çıkmadan önce <strong>Yedek</strong> sekmesinden JSON yedeği alın.
+      </div>
+      <button type="button" class="storage-alert-btn" data-nav="backup">Yedeğe Git</button>
+    </div>
+
+    <!-- Ana İçerik -->
+    <main class="app-main" id="appMain">
+      <!-- 1. ÇİFTLER SEKMESİ -->
+      <section id="tab-pairs" class="tab-panel active" aria-labelledby="nav-pairs">
+        <div class="summary-strip" id="pairsSummaryStrip"></div>
+
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input type="search" id="pairSearchInput" placeholder="Çift, bilezik veya kafes no ara..." autocomplete="off">
+          <button type="button" id="clearSearchBtn" class="clear-input-btn hidden" aria-label="Aramayı temizle">&times;</button>
+        </div>
+
+        <div class="filter-chips" id="statusFilterChips" role="tablist" aria-label="Durum filtresi">
+          <button type="button" class="chip active" data-filter="all">Tümü</button>
+          <button type="button" class="chip" data-filter="hazirlik">Hazırlık</button>
+          <button type="button" class="chip" data-filter="kulucka">Kuluçka</button>
+          <button type="button" class="chip" data-filter="yavru">Yavru</button>
+          <button type="button" class="chip" data-filter="dinlenme">Dinlenme</button>
+        </div>
+
+        <div id="pairsList" class="card-list"></div>
+      </section>
+
+      <!-- 2. TAKVİM SEKMESİ -->
+      <section id="tab-calendar" class="tab-panel" aria-labelledby="nav-calendar">
+        <div class="section-intro card">
+          <div class="section-intro-top">
+            <h2>Kuluçka &amp; Üretim Takvimi</h2>
+            <span class="pill-badge" id="calendarActiveCount">0 Aktif</span>
+          </div>
+          <p class="muted-text">Eşleşme veya yatış tarihine göre yumurta, döl kontrolü (6. gün), çıkım (13-14. gün), bilezik ve ayırma günleri otomatik hesaplanır.</p>
+        </div>
+
+        <div id="calendarList" class="card-list"></div>
+      </section>
+
+      <!-- 3. BAKIM SEKMESİ -->
+      <section id="tab-care" class="tab-panel" aria-labelledby="nav-care">
+        <div class="date-switcher card">
+          <button type="button" class="icon-btn" id="prevDayBtn" aria-label="Önceki gün">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <div class="date-center">
+            <div class="date-label-row">
+              <strong id="careDateTitle">Bugün</strong>
+              <button type="button" id="jumpTodayBtn" class="mini-link-btn hidden">Bugüne Dön</button>
+            </div>
+            <span id="careDateFull" class="muted-text"></span>
+          </div>
+          <button type="button" class="icon-btn" id="nextDayBtn" aria-label="Sonraki gün">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+
+        <div class="care-progress card">
+          <div class="care-progress-header">
+            <span>Günlük Tamamlama</span>
+            <strong id="careProgressText">0 / 0</strong>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" id="careProgressBar" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div class="section-row-header">
+          <h2>Günlük Rutin &amp; Takviyeler</h2>
+          <button type="button" class="btn btn-sm btn-outline" id="openAddRoutineBtn">+ Özel Ekle</button>
+        </div>
+
+        <div id="careRoutineList" class="card-list"></div>
+      </section>
+
+      <!-- 4. YEDEK SEKMESİ -->
+      <section id="tab-backup" class="tab-panel" aria-labelledby="nav-backup">
+        <div class="card">
+          <div class="card-head-inline">
+            <h2>Google E-Tablo Eşitleme</h2>
+            <span class="status-pill status-dinlenme" id="cloudStatusBadge">Bağlı Değil</span>
+          </div>
+          <p class="muted-text">Telefon ve bilgisayar arasında otomatik veri eşitleme için kendi Google E-Tablonuzu bağlayın. Çerezler silinse bile verileriniz Google Drive'da güvende kalır.</p>
+
+          <form id="sheetSyncForm" class="sync-form mt-12">
+            <div class="form-group">
+              <label for="sheetUrlInput">Apps Script Web Uygulaması URL'si</label>
+              <input type="url" id="sheetUrlInput" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+            </div>
+            <div class="form-group">
+              <label for="sheetKeyInput">Güvenlik Anahtarı</label>
+              <input type="text" id="sheetKeyInput" placeholder="uretim-pro-2026" autocomplete="off">
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="autoSyncCheckbox" checked>
+              <span>Değişikliklerde otomatik eşitle</span>
+            </label>
+            <button type="submit" class="btn btn-primary" id="connectSheetBtn">Bağla ve Eşitle</button>
+          </form>
+
+          <div id="cloudConnectedActions" class="hidden mt-12">
+            <div class="btn-row-2">
+              <button type="button" class="btn btn-sm btn-secondary flex-1" id="pushSheetBtn">Buluta Gönder</button>
+              <button type="button" class="btn btn-sm btn-outline flex-1" id="pullSheetBtn">Buluttan Çek</button>
+            </div>
+            <button type="button" class="btn btn-sm btn-danger-outline w-full mt-8" id="disconnectSheetBtn">Google E-Tablo Bağlantısını Kes</button>
+          </div>
+
+          <p class="muted-text mt-8" id="cloudSyncInfo">Henüz bir Google E-Tablo bağlı değil.</p>
+
+          <details class="setup-details mt-12">
+            <summary>Google E-Tablo nasıl bağlanır? (4 adım)</summary>
+            <ol class="setup-steps">
+              <li>Google Drive'da boş bir <strong>Google E-Tablo</strong> açın.</li>
+              <li><strong>Uzantılar → Apps Script</strong>'e girip projedeki <code>google-apps-script.gs</code> kodunu yapıştırın ve kaydedin.</li>
+              <li><strong>Dağıt → Yeni dağıtım → Web uygulaması</strong> seçin (Yürütme: <em>Ben</em>, Erişim: <em>Herkes</em>).</li>
+              <li>Çıkan <code>/exec</code> adresini ve güvenlik anahtarını yukarıya yapıştırıp <strong>Bağla ve Eşitle</strong>'ye dokunun. Aynı bilgileri diğer cihazda da girin.</li>
+            </ol>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="card-head-inline">
+            <h2>Depolama &amp; Yedek Durumu</h2>
+            <span class="status-pill" id="storageStatusBadge">Kontrol ediliyor</span>
+          </div>
+          <div class="stats-grid" id="backupStatsGrid"></div>
+          <p class="muted-text mt-8" id="lastBackupInfo">Henüz JSON yedeği alınmadı.</p>
+        </div>
+
+        <div class="card">
+          <h2>Dışa Aktar (JSON Yedek)</h2>
+          <p class="muted-text">Google Sites gömme kısıtlarına ve cihaz değişimlerine karşı tüm çift ve bakım verilerinizi saklayın.</p>
+          <div class="btn-stack mt-12">
+            <button type="button" class="btn btn-primary" id="exportJsonFileBtn">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              JSON Dosyası İndir
+            </button>
+            <button type="button" class="btn btn-secondary" id="copyJsonBtn">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              Yedeği Panoya Kopyala
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>İçe Aktar (Geri Yükle)</h2>
+          <p class="muted-text">Önceden indirdiğiniz `.json` dosyasını seçin veya kopyaladığınız yedek metnini yapıştırın.</p>
+          <div class="btn-stack mt-12">
+            <label class="btn btn-outline file-label" for="importJsonFileInput">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+              JSON Dosyası Seç
+            </label>
+            <input type="file" id="importJsonFileInput" accept=".json,application/json" class="sr-only">
+            <button type="button" class="btn btn-outline" id="openPasteImportBtn">
+              Metin / JSON Yapıştırarak Yükle
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>iPhone Ana Ekrana Ekle İpucu</h2>
+          <p class="muted-text">iPhone Safari'de bu sayfayı açtıktan sonra alttaki <strong>Paylaş</strong> simgesine dokunup <strong>"Ana Ekrana Ekle"</strong> seçeneğini seçin. Tam ekran uygulama olarak açılır.</p>
+        </div>
+
+        <div class="card">
+          <h2>Veri Yönetimi</h2>
+          <div class="btn-stack mt-12">
+            <button type="button" class="btn btn-outline" id="loadSampleDataBtn">Örnek Üretim Verilerini Yükle</button>
+            <button type="button" class="btn btn-danger-outline" id="resetAllDataBtn">Tüm Verileri Sıfırla</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Tek Elle Erişilen Sağ Alt Ekleme Butonu (Sadece Çiftler Sekmesinde) -->
+    <button type="button" class="fab-btn" id="addPairFab" aria-label="Yeni çift ekle">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+      <span>Yeni Çift</span>
+    </button>
+
+    <!-- Alt Gezinme Çubuğu -->
+    <nav class="bottom-nav" aria-label="Ana gezinme">
+      <button type="button" class="nav-item active" id="nav-pairs" data-tab="pairs">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 7h.01"/><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"/><path d="m20 7 2 .5-2 .5"/><path d="M7 18a6 6 0 0 0 3.84-10.61"/>
+        </svg>
+        <span>Çiftler</span>
+      </button>
+      <button type="button" class="nav-item" id="nav-calendar" data-tab="calendar">
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/>
+          </svg>
+          <span class="nav-badge hidden" id="calendarNavBadge">0</span>
+        </span>
+        <span>Takvim</span>
+      </button>
+      <button type="button" class="nav-item" id="nav-care" data-tab="care">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+        </svg>
+        <span>Bakım</span>
+      </button>
+      <button type="button" class="nav-item" id="nav-backup" data-tab="backup">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/>
+        </svg>
+        <span>Yedek</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: ÇİFT EKLE / DÜZENLE (BOTTOM SHEET) -->
+  <div class="sheet-backdrop hidden" id="pairSheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="pairSheetTitle">
+    <div class="sheet-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="pairSheetTitle">Yeni Çift Ekle</h2>
+        <button type="button" class="icon-btn" id="closePairSheetBtn" aria-label="Kapat">&times;</button>
+      </div>
+      <form id="pairForm" class="sheet-body">
+        <input type="hidden" id="pairIdInput">
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="pairNameInput">Çift Adı / No *</label>
+            <input type="text" id="pairNameInput" placeholder="Örn: Çift 01" required maxlength="48">
+          </div>
+          <div class="form-group">
+            <label for="pairCageInput">Kafes / Tava No *</label>
+            <input type="text" id="pairCageInput" placeholder="Örn: Kafes 2 / Tava A" required maxlength="32">
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="pairSpeciesInput">Tür / Eşleşme</label>
+            <select id="pairSpeciesInput">
+              <option value="kanarya">Kanarya × Kanarya</option>
+              <option value="saka">Saka × Saka</option>
+              <option value="melez">Saka × Kanarya (Melez)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="pairStatusInput">Durum</label>
+            <select id="pairStatusInput">
+              <option value="hazirlik">Hazırlık</option>
+              <option value="kulucka">Kuluçka</option>
+              <option value="yavru">Yavru</option>
+              <option value="dinlenme">Dinlenme</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="pairMutationInput">Irk / Mutasyon</label>
+          <input type="text" id="pairMutationInput" placeholder="Örn: Kırmızı Mozaik, Klasik Saka, Agat..." maxlength="50">
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="maleRingInput">Erkek Bilezik No</label>
+            <input type="text" id="maleRingInput" placeholder="TR-2025-0104" maxlength="32">
+          </div>
+          <div class="form-group">
+            <label for="femaleRingInput">Dişi Bilezik No</label>
+            <input type="text" id="femaleRingInput" placeholder="TR-2024-0882" maxlength="32">
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="matingDateInput">Eşleşme Tarihi</label>
+            <input type="date" id="matingDateInput">
+          </div>
+          <div class="form-group">
+            <label for="incubationDateInput">Yatış Tarihi (Opsiyonel)</label>
+            <input type="date" id="incubationDateInput">
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label for="eggCountInput">Yumurta</label>
+            <input type="number" id="eggCountInput" min="0" max="15" inputmode="numeric" placeholder="0">
+          </div>
+          <div class="form-group">
+            <label for="fertileCountInput">Dolu</label>
+            <input type="number" id="fertileCountInput" min="0" max="15" inputmode="numeric" placeholder="0">
+          </div>
+          <div class="form-group">
+            <label for="chickCountInput">Yavru</label>
+            <input type="number" id="chickCountInput" min="0" max="15" inputmode="numeric" placeholder="0">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="pairNotesInput">Notlar</label>
+          <textarea id="pairNotesInput" rows="2" placeholder="Bakıcı durumu, yumurta günü, özel not..." maxlength="240"></textarea>
+        </div>
+
+        <div class="sheet-footer">
+          <button type="button" class="btn btn-danger-outline hidden" id="deletePairBtn">Sil</button>
+          <button type="submit" class="btn btn-primary flex-1" id="savePairBtn">Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ÖZEL BAKIM RUTİNİ EKLE -->
+  <div class="sheet-backdrop hidden" id="routineSheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="routineSheetTitle">
+    <div class="sheet-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="routineSheetTitle">Özel Bakım Ekle</h2>
+        <button type="button" class="icon-btn" id="closeRoutineSheetBtn" aria-label="Kapat">&times;</button>
+      </div>
+      <form id="routineForm" class="sheet-body">
+        <div class="form-group">
+          <label for="routineTitleInput">Bakım / Takviye Adı *</label>
+          <input type="text" id="routineTitleInput" placeholder="Örn: Kalsiyum & Kalamar Kemiği" required maxlength="48">
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="routineCategoryInput">Kategori</label>
+            <select id="routineCategoryInput">
+              <option value="Takviye">Takviye</option>
+              <option value="Beslenme">Beslenme</option>
+              <option value="Hijyen">Hijyen</option>
+              <option value="Günlük">Günlük</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="routineFreqInput">Önerilen Sıklık</label>
+            <input type="text" id="routineFreqInput" placeholder="Örn: Haftada 2 gün" maxlength="32">
+          </div>
+        </div>
+        <div class="sheet-footer">
+          <button type="submit" class="btn btn-primary flex-1">Rutini Ekle</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: METİN / JSON YAPIŞTIRARAK İÇE AKTAR -->
+  <div class="sheet-backdrop hidden" id="pasteImportBackdrop" role="dialog" aria-modal="true" aria-labelledby="pasteImportTitle">
+    <div class="sheet-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="pasteImportTitle">JSON Yedeği Yapıştır</h2>
+        <button type="button" class="icon-btn" id="closePasteImportBtn" aria-label="Kapat">&times;</button>
+      </div>
+      <form id="pasteImportForm" class="sheet-body">
+        <div class="form-group">
+          <label for="pasteJsonTextarea">Kopyaladığınız JSON verisini aşağıya yapıştırın:</label>
+          <textarea id="pasteJsonTextarea" rows="7" placeholder='{"version":1,"pairs":[...]}' required></textarea>
+        </div>
+        <div class="sheet-footer">
+          <button type="submit" class="btn btn-primary flex-1">Yedeği Geri Yükle</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: BULUT EŞİTLEME ÇAKIŞMA SEÇİMİ -->
+  <div class="sheet-backdrop hidden" id="syncChoiceBackdrop" role="dialog" aria-modal="true" aria-labelledby="syncChoiceTitle">
+    <div class="sheet-panel sheet-panel-compact">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="syncChoiceTitle">Google E-Tabloda Veri Bulundu</h2>
+        <button type="button" class="icon-btn" id="closeSyncChoiceBtn" aria-label="Kapat">&times;</button>
+      </div>
+      <div class="sheet-body">
+        <p class="confirm-text" id="syncChoiceMessage">Google E-Tablonuzda kayıtlı veriler var, ancak bu cihazda da düzenlenmiş veriler bulunuyor. Hangisini kullanmak istersiniz?</p>
+        <div class="btn-stack">
+          <button type="button" class="btn btn-primary" id="syncUseCloudBtn">Buluttaki Veriyi Bu Cihaza İndir</button>
+          <button type="button" class="btn btn-outline" id="syncUseLocalBtn">Bu Cihazdaki Veriyi Buluta Yaz</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: UYGULAMA İÇİ ONAY PENCERESİ (Iframe-güvenli) -->
+  <div class="sheet-backdrop hidden" id="confirmSheetBackdrop" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="sheet-panel sheet-panel-compact">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="confirmTitle">Onaylayın</h2>
+        <button type="button" class="icon-btn" id="confirmCancelXBtn" aria-label="İptal">&times;</button>
+      </div>
+      <div class="sheet-body">
+        <p id="confirmMessage" class="confirm-text"></p>
+        <div class="sheet-footer">
+          <button type="button" class="btn btn-outline flex-1" id="confirmCancelBtn">Vazgeç</button>
+          <button type="button" class="btn btn-danger flex-1" id="confirmOkBtn">Evet, Onayla</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BİLDİRİM TOAST -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
