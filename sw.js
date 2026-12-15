@@ -1,4 +1,4 @@
-const CACHE_NAME = 'uretim-pro-v3';
+const CACHE_NAME = 'uretim-pro-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -24,23 +24,29 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-First: İnternet varken her zaman en güncel dosyayı alır, çevrimdışıyken önbelleği kullanır
+// Önce ağ: internet varken en güncel dosya alınır, çevrimdışıyken önbellek kullanılır.
+// Google E-Tablo istekleri (farklı adres) ve POST'lar hiç ele alınmaz.
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  const reqUrl = new URL(event.request.url);
-  if (reqUrl.origin !== self.location.origin) return;
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  if (new URL(req.url).origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(event.request, { cache: 'no-cache' })
+    fetch(req, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
         }
         return response;
       })
       .catch(() =>
-        caches.match(event.request).then((cached) => cached || caches.match('./index.html'))
+        caches.match(req, { ignoreSearch: true }).then((cached) => {
+          if (cached) return cached;
+          // Yalnızca sayfa açılışlarında ana sayfaya düş (resim/dosya isteklerinde değil)
+          if (req.mode === 'navigate') return caches.match('./index.html');
+          return Response.error();
+        })
       )
   );
 });

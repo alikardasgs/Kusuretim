@@ -1,26 +1,18 @@
 {
+  "id": "./index.html",
   "name": "Saka & Kanarya Üretim Pro",
   "short_name": "Üretim Pro",
-  "description": "Saka ve kanarya çiftleri, kuluçka takvimi, günlük bakım ve JSON yedekleme takip uygulaması.",
+  "description": "Saka ve kanarya çiftleri, kuluçka turları, günlük bakım ve Google E-Tablo eşitlemeli takip uygulaması.",
   "lang": "tr",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#163024",
-  "theme_color": "#163024",
+  "background_color": "#f5f6f2",
+  "theme_color": "#f5f6f2",
   "icons": [
-    {
-      "src": "./icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "./icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
