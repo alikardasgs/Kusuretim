@@ -1,4 +1,4 @@
-const CACHE_NAME = 'uretim-pro-v8';
+const CACHE_NAME = 'uretim-pro-v10';
 const ASSETS = [
   './',
   './index.html',

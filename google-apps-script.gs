@@ -315,6 +315,7 @@ function syncReadableSheets_(ss, state) {
       clutchRows.push([
         p.name || '', SPECIES_LABELS[p.speciesType] || '', i + 1, c.incubationStartDate || '', c.hatchDate || '',
         num_(c.eggCount), num_(c.fertileCount), num_(c.chickCount),
+        (num_(c.chickCount) || c.hatchDate) ? (c.ringed ? 'Takıldı' : 'Takılmadı') : '',
         isCurrent ? 'Devam ediyor' : 'Tamamlandı', c.note || ''
       ]);
       (Array.isArray(c.chicks) ? c.chicks : []).forEach(function (y) {
@@ -340,7 +341,7 @@ function syncReadableSheets_(ss, state) {
     pairRows, [9, 10, 11, 12, 13, 14]);
 
   writeTable_(ss, CLUTCH_SHEET_NAME,
-    ['Çift', 'Bölüm', 'Tur No', 'Yatış Tarihi', 'Çıkış Tarihi', 'Yumurta', 'Dolu', 'Yavru', 'Durum', 'Not'],
+    ['Çift', 'Bölüm', 'Tur No', 'Yatış Tarihi', 'Çıkış Tarihi', 'Yumurta', 'Dolu', 'Yavru', 'Bilezik', 'Durum', 'Not'],
     clutchRows, [3, 6, 7, 8]);
 
   writeTable_(ss, CHICKS_SHEET_NAME,
@@ -394,7 +395,7 @@ function buildCalendarItems_(state, today) {
     if (inc && !hasInc) list.push(['incubation', 'Tahmini Yatış', inc]);
     if (inc && !hatched && !num_(c.fertileCount) && !num_(c.chickCount)) list.push(['candling', 'Döl Kontrolü', addDays_(inc, dCandle)]);
     if (!hatched && !num_(c.chickCount)) list.push(['hatch', 'Tahmini Çıkış', hatch]);
-    if (!(chicks > 0 && chicks >= num_(c.chickCount))) list.push(['ringing', 'Bilezik Takma', addDays_(hatch, dRing)]);
+    if (!c.ringed && !(chicks > 0 && chicks >= num_(c.chickCount))) list.push(['ringing', 'Bilezik Takma', addDays_(hatch, dRing)]);
     list.push(['weaning', 'Yeme Düşme / Yavru Ayırma', addDays_(hatch, dWean)]);
 
     list.forEach(function (m) {

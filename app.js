@@ -36,7 +36,7 @@
   const SPECIES_LABELS = { kanarya: 'Kanarya', saka: 'Saka', topaz: 'Topaz', satinet: 'Satinet' };
   const SPECIES_ORDER = ['kanarya', 'saka', 'topaz', 'satinet'];
 
-  const TAB_TITLES = { today: 'Bugün', pairs: 'Çiftler', care: 'Bakım', settings: 'Ayarlar' };
+  const TAB_TITLES = { today: 'Bugün', pairs: 'Çiftler', care: 'Bakım', cages: 'Kafesler', settings: 'Ayarlar' };
 
   const DEFAULT_ROUTINES = [
     { id: 'mama', title: 'Yumurta / Kuru Mama', category: 'Beslenme', frequency: 'Günlük (yavru varsa 2×)', isDefault: true },
@@ -182,6 +182,7 @@
       chickCount: chick,
       chicks,
       note: cleanStr(c.note, 240),
+      ringed: Boolean(c.ringed),          // kullanıcının işaretlediği "bilezik takıldı"
       closed: Boolean(c.closed)
     };
   }
@@ -614,7 +615,7 @@
     if (hasInc) skip.add('incubation');
     if (hatchActual || clutch.fertileCount > 0 || clutch.chickCount > 0) skip.add('candling');
     if (hatchActual || clutch.chickCount > 0) skip.add('hatch');
-    if (clutch.chicks.length > 0 && clutch.chicks.length >= clutch.chickCount) skip.add('ringing');
+    if (clutch.ringed || (clutch.chicks.length > 0 && clutch.chicks.length >= clutch.chickCount)) skip.add('ringing');
 
     const upcoming = list
       .filter((m) => !skip.has(m.key))
@@ -762,11 +763,12 @@
     'kurPlanList', 'kurSuggestions',
     'cloudStatusBadge', 'sheetSyncForm', 'sheetUrlInput', 'sheetKeyInput', 'autoSyncCheckbox', 'connectSheetBtn',
     'cloudConnectedActions', 'syncNowBtn', 'disconnectSheetBtn', 'cloudSyncInfo', 'themeTabs',
-    'rulesList', 'resetRulesBtn', 'lastBackupInfo', 'exportJsonFileBtn', 'importJsonFileInput', 'copyJsonBtn', 'openPasteImportBtn',
+    'rulesList', 'resetRulesBtn', 'turSummary', 'excelButtons', 'lastBackupInfo', 'exportJsonFileBtn', 'importJsonFileInput', 'copyJsonBtn', 'openPasteImportBtn',
     'loadSampleDataBtn', 'resetAllDataBtn',
     'pairSheet', 'pairSheetTitle', 'pairForm', 'pairIdInput', 'pairNameInput', 'pairCageInput',
     'pairSpeciesInput', 'pairMutationInput', 'maleRingInput', 'femaleRingInput',
     'pairNewDates', 'incubationDateInput', 'pairNotesInput', 'deletePairBtn',
+    'cagesContent', 'cageSheet', 'cageTitle', 'cageSub', 'cageBody',
     'detailSheet', 'detailTitle', 'detailSub', 'detailBody',
     'clutchSheet', 'clutchSheetTitle', 'clutchForm', 'clutchPairIdInput', 'clutchIdInput',
     'clutchIncubationInput', 'clutchHatchInput', 'clutchEggInput', 'clutchFertileInput', 'clutchChickInput',
@@ -1115,6 +1117,7 @@
       if (clutch.note) html += `<p class="pair-notes">${esc(clutch.note)}</p>`;
       html += `
           <div class="section-row-header mt-12"><h3>Yavru Bilezikleri</h3></div>
+          ${hasChicks(clutch) ? ringToggleHtml(pair, clutch) : ''}
           ${chicksHtml(pair, clutch, true)}
         </div>`;
     } else if (!kur) {
@@ -1321,9 +1324,261 @@
     el.autoSyncCheckbox.checked = sheetConfig.autoSync !== false;
     renderCloudStatus();
     renderRules();
+    renderTurSummary();
     el.lastBackupInfo.textContent = prefs.lastBackupAt
       ? `Son yedek: ${formatDateTime(prefs.lastBackupAt)}`
       : 'Henüz yedek alınmadı.';
+  }
+
+  /* ----------------------- Üretim özeti ve Excel ----------------------- */
+
+  // Her tur için (1. tur, 2. tur …) bölüm bölüm toplam yavru ve yumurta
+  function turSummary(pairs) {
+    const rows = [];
+    pairs.forEach((p) => {
+      p.clutches.forEach((c, i) => {
+        if (!rows[i]) {
+          rows[i] = { no: i + 1, egg: 0, chick: 0, by: {} };
+          SPECIES_ORDER.forEach((sp) => { rows[i].by[sp] = 0; });
+        }
+        rows[i].egg += c.eggCount;
+        rows[i].chick += c.chickCount;
+        rows[i].by[p.speciesType] += c.chickCount;
+      });
+    });
+    return rows.filter(Boolean);
+  }
+
+  function renderTurSummary() {
+    const rows = turSummary(visiblePairs());
+    if (!rows.length) {
+      el.turSummary.innerHTML = '<p class="muted-text">Henüz kuluçka turu yok. Tur girdikçe her turda çıkan toplam yavru burada görünür.</p>';
+      return;
+    }
+    const total = { egg: 0, chick: 0, by: {} };
+    SPECIES_ORDER.forEach((sp) => { total.by[sp] = 0; });
+    rows.forEach((r) => {
+      total.egg += r.egg; total.chick += r.chick;
+      SPECIES_ORDER.forEach((sp) => { total.by[sp] += r.by[sp]; });
+    });
+    const line = (label, r, cls) => `
+      <tr class="${cls}"><th scope="row">${label}</th>${SPECIES_ORDER.map((sp) => `<td>${r.by[sp]}</td>`).join('')}<td class="sum">${r.chick}</td></tr>`;
+    el.turSummary.innerHTML = `
+      <table class="tur-table" aria-label="Tur bazında yavru sayıları">
+        <thead><tr><th scope="col">Yavru</th>${SPECIES_ORDER.map((sp) => `<th scope="col"><i class="species-dot sp-${sp}"></i>${SPECIES_LABELS[sp]}</th>`).join('')}<th scope="col">Toplam</th></tr></thead>
+        <tbody>${rows.map((r) => line(`${r.no}. tur`, r, '')).join('')}${line('Toplam', total, 'total')}</tbody>
+      </table>`;
+  }
+
+  // --- Küçük bir .xlsx yazıcı (dış kütüphane yok; çevrimdışı da çalışır) ---
+  const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  let crcTable = null;
+
+  function crc32(bytes) {
+    if (!crcTable) {
+      crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n += 1) {
+        let c = n;
+        for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        crcTable[n] = c >>> 0;
+      }
+    }
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i += 1) crc = crcTable[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  // Sıkıştırmasız ZIP (xlsx bir zip dosyasıdır)
+  function zipStore(files) {
+    const enc = new TextEncoder();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    files.forEach((f) => {
+      const name = enc.encode(f.name);
+      const data = enc.encode(f.text);
+      const crc = crc32(data);
+      const local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true);
+      local.setUint16(8, 0, true); local.setUint16(10, 0, true); local.setUint16(12, 0x21, true);
+      local.setUint32(14, crc, true); local.setUint32(18, data.length, true); local.setUint32(22, data.length, true);
+      local.setUint16(26, name.length, true); local.setUint16(28, 0, true);
+      parts.push(new Uint8Array(local.buffer), name, data);
+      const cd = new DataView(new ArrayBuffer(46));
+      cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true); cd.setUint16(8, 0x0800, true);
+      cd.setUint16(10, 0, true); cd.setUint16(12, 0, true); cd.setUint16(14, 0x21, true);
+      cd.setUint32(16, crc, true); cd.setUint32(20, data.length, true); cd.setUint32(24, data.length, true);
+      cd.setUint16(28, name.length, true); cd.setUint32(42, offset, true);
+      central.push(new Uint8Array(cd.buffer), name);
+      offset += 30 + name.length + data.length;
+    });
+    const cdSize = central.reduce((n, p) => n + p.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: XLSX_MIME });
+  }
+
+  function xmlEsc(v) {
+    return String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function colName(i) {
+    let n = i + 1;
+    let out = '';
+    while (n > 0) { out = String.fromCharCode(65 + ((n - 1) % 26)) + out; n = Math.floor((n - 1) / 26); }
+    return out;
+  }
+
+  // sheets: [{ name, widths: [..], rows: [[hücre]] }]; hücre = değer ya da { v, s } (s: 1 başlık, 2 yeşil, 3 kırmızı, 4 toplam)
+  function buildXlsx(sheets) {
+    const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const sheetXml = (sh, idx) => {
+      const rows = sh.rows.map((row, r) => `<row r="${r + 1}">${row.map((cell, c) => {
+        const obj = (cell !== null && typeof cell === 'object') ? cell : { v: cell };
+        const style = r === 0 ? 1 : (obj.s || 0);
+        const ref = `${colName(c)}${r + 1}`;
+        if (obj.v === '' || obj.v === null || obj.v === undefined) return `<c r="${ref}" s="${style}"/>`;
+        if (typeof obj.v === 'number' && Number.isFinite(obj.v)) return `<c r="${ref}" s="${style}"><v>${obj.v}</v></c>`;
+        return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(obj.v)}</t></is></c>`;
+      }).join('')}</row>`).join('');
+      const cols = sh.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('');
+      return `${head}<worksheet xmlns="${ns}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"${idx === 0 ? ' tabSelected="1"' : ''}><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${rows}</sheetData><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+    };
+    const styles = `${head}<styleSheet xmlns="${ns}">`
+      + '<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
+      + '<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+      + '<fill><patternFill patternType="solid"><fgColor rgb="FF1B1A17"/></patternFill></fill>'
+      + '<fill><patternFill patternType="solid"><fgColor rgb="FFDFF5E7"/></patternFill></fill>'
+      + '<fill><patternFill patternType="solid"><fgColor rgb="FFFDE3E1"/></patternFill></fill>'
+      + '<fill><patternFill patternType="solid"><fgColor rgb="FFFDF0C4"/></patternFill></fill></fills>'
+      + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD9DAD3"/></left><right style="thin"><color rgb="FFD9DAD3"/></right><top style="thin"><color rgb="FFD9DAD3"/></top><bottom style="thin"><color rgb="FFD9DAD3"/></bottom><diagonal/></border></borders>'
+      + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+      + '<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>'
+      + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
+      + '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
+      + '<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
+      + '<xf numFmtId="0" fontId="2" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/></cellXfs>'
+      + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+    const files = [
+      { name: '[Content_Types].xml', text: `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>` },
+      { name: '_rels/.rels', text: `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+      { name: 'xl/workbook.xml', text: `${head}<workbook xmlns="${ns}" xmlns:r="${rel}"><bookViews><workbookView/></bookViews><sheets>${sheets.map((sh, i) => `<sheet name="${xmlEsc(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', text: `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${rel}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${rel}/styles" Target="styles.xml"/></Relationships>` },
+      { name: 'xl/styles.xml', text: styles }
+    ];
+    sheets.forEach((sh, i) => files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, text: sheetXml(sh, i) }));
+    return zipStore(files);
+  }
+
+  function trDate(iso) {
+    const d = parseIsoDate(iso);
+    return d ? `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}` : '';
+  }
+
+  function cageSortValue(p) {
+    const info = cageInfoOf(p);
+    return [info.num === null ? 1 : 0, info.num === null ? 0 : info.num, info.name];
+  }
+
+  function byCage(a, b) {
+    const x = cageSortValue(a);
+    const y = cageSortValue(b);
+    return (x[0] - y[0]) || (x[1] - y[1]) || x[2].localeCompare(y[2], 'tr', { numeric: true });
+  }
+
+  function speciesSheet(species, pairs) {
+    const rows = [['Kafes', 'Çift', 'Mutasyon', 'Baba bilezik', 'Anne bilezik', 'Durum', 'Tur', 'Yatış', 'Çıkış', 'Yumurta', 'Dolu', 'Yavru', 'Yavru yaşı (gün)', 'Bilezik', 'Yavru bilezik no']];
+    const total = { egg: 0, fertile: 0, chick: 0 };
+    [...pairs].sort(byCage).forEach((p) => {
+      const base = [cageInfoOf(p).name, p.name, p.mutation, p.maleRing, p.femaleRing];
+      if (!p.clutches.length) {
+        rows.push([...base, STATUS_LABELS[p.status], '', '', '', '', '', '', '', '', '']);
+        return;
+      }
+      p.clutches.forEach((c, i) => {
+        const current = c === currentClutch(p);
+        const age = current ? chickAge(p) : null;
+        let ring = '';
+        if (hasChicks(c)) ring = (c.ringed || (c.chicks.length > 0 && c.chicks.length >= c.chickCount)) ? { v: 'Takıldı', s: 2 } : { v: 'Takılmadı', s: 3 };
+        total.egg += c.eggCount; total.fertile += c.fertileCount; total.chick += c.chickCount;
+        rows.push([...base, current ? STATUS_LABELS[p.status] : 'Tamamlandı', i + 1, trDate(c.incubationStartDate), trDate(c.hatchDate),
+          c.eggCount, c.fertileCount, c.chickCount, age ? age.days : '', ring, c.chicks.map((y) => y.ring).join(', ')]);
+      });
+    });
+    const t = (v) => ({ v, s: 4 });
+    rows.push([t('TOPLAM'), t(''), t(''), t(''), t(''), t(''), t(''), t(''), t(''), t(total.egg), t(total.fertile), t(total.chick), t(''), t(''), t('')]);
+    return { name: SPECIES_LABELS[species], widths: [10, 22, 18, 16, 16, 12, 6, 12, 12, 9, 7, 7, 15, 12, 40], rows };
+  }
+
+  function chicksSheet(pairs) {
+    const rows = [['Yavru bilezik no', 'Bölüm', 'Çift', 'Kafes', 'Tur', 'Baba bilezik', 'Anne bilezik', 'Çıkış tarihi']];
+    [...pairs].sort(byCage).forEach((p) => {
+      p.clutches.forEach((c, i) => {
+        c.chicks.forEach((y) => rows.push([y.ring, SPECIES_LABELS[p.speciesType], p.name, cageInfoOf(p).name, i + 1, p.maleRing, p.femaleRing, trDate(c.hatchDate)]));
+      });
+    });
+    return { name: 'Yavrular', widths: [20, 12, 22, 10, 6, 16, 16, 13], rows };
+  }
+
+  function turSheet(pairs, speciesList) {
+    const rows = [['Tur', ...speciesList.map((sp) => `${SPECIES_LABELS[sp]} yavru`), 'Toplam yavru', 'Toplam yumurta']];
+    const data = turSummary(pairs);
+    const total = { egg: 0, chick: 0, by: {} };
+    speciesList.forEach((sp) => { total.by[sp] = 0; });
+    data.forEach((r) => {
+      rows.push([`${r.no}. tur`, ...speciesList.map((sp) => r.by[sp]), r.chick, r.egg]);
+      total.egg += r.egg; total.chick += r.chick;
+      speciesList.forEach((sp) => { total.by[sp] += r.by[sp]; });
+    });
+    const t = (v) => ({ v, s: 4 });
+    rows.push([t('TOPLAM'), ...speciesList.map((sp) => t(total.by[sp])), t(total.chick), t(total.egg)]);
+    return { name: 'Tur Özeti', widths: [10, ...speciesList.map(() => 15), 14, 15], rows };
+  }
+
+  async function exportExcel(species) {
+    const all = visiblePairs();
+    const list = species === 'all' ? SPECIES_ORDER : [species];
+    const pairs = all.filter((p) => list.includes(p.speciesType));
+    if (!pairs.length) {
+      showToast(species === 'all' ? 'Aktarılacak çift yok.' : `${SPECIES_LABELS[species]} bölümünde çift yok.`);
+      return;
+    }
+    const sheets = list.map((sp) => speciesSheet(sp, pairs.filter((p) => p.speciesType === sp)));
+    sheets.push(chicksSheet(pairs), turSheet(pairs, list));
+    const blob = buildXlsx(sheets);
+    const label = species === 'all' ? 'Tum-Kuslar' : SPECIES_LABELS[species];
+    const filename = `Uretim-Pro-${label}-${todayIso()}.xlsx`;
+
+    // Telefonda paylaşım menüsü açılır: "Excel'de aç" ya da "Dosyalara Kaydet" seçilir
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (coarse && typeof File === 'function' && navigator.canShare) {
+      try {
+        const file = new File([blob], filename, { type: XLSX_MIME });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: filename });
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast('Excel dosyası indirildi.');
+    } catch (_) {
+      showToast('Dosya indirilemedi. Tarayıcıda açıp yeniden deneyin.');
+    }
   }
 
   function renderRules() {
@@ -1353,6 +1608,188 @@
     renderAll();
   }
 
+  /* ------------------------------ Kafesler ---------------------------- */
+
+  let openCageKey = null;
+
+  function hasChicks(clutch) {
+    return Boolean(clutch && (clutch.chickCount > 0 || clutch.hatchDate));
+  }
+
+  // "3", "K3", "Kafes 3", "kafes 3" aynı kafestir; "Kafes 1 / Tava A" gibi özel adlar olduğu gibi kalır
+  function cageInfoOf(pair) {
+    const name = pair.cage.trim();
+    const nums = name.match(/\d+/g);
+    const rest = name.replace(/\d+/g, '').replace(/[\s.\-_#:]/g, '').toLocaleLowerCase('tr');
+    if (nums && nums.length === 1 && (rest === '' || rest === 'k' || rest === 'kafes')) {
+      const num = Number(nums[0]);
+      return { key: `n:${num}`, name: `Kafes ${num}`, num };
+    }
+    return { key: `t:${name.toLocaleLowerCase('tr')}`, name, num: nums ? Number(nums[0]) : null };
+  }
+
+  // 'takildi' | 'takilmadi' | 'yok' (yavru yok)
+  function ringStateOf(pairs) {
+    const withChicks = pairs.map(currentClutch).filter(hasChicks);
+    if (!withChicks.length) return 'yok';
+    return withChicks.every((c) => c.ringed) ? 'takildi' : 'takilmadi';
+  }
+
+  // Kafes numarasına göre sıralı kafes listesi (1, 2, 3 … 10, 11; numarasızlar sonda)
+  function getCages() {
+    const map = new Map();
+    // Kafes içinde çiftler eklenme sırasıyla (eski olan üstte)
+    [...visiblePairs()].sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0)).forEach((p) => {
+      const info = cageInfoOf(p);
+      if (!map.has(info.key)) map.set(info.key, { ...info, pairs: [] });
+      map.get(info.key).pairs.push(p);
+    });
+    return [...map.values()].sort((a, b) => {
+      if (a.num !== null && b.num !== null && a.num !== b.num) return a.num - b.num;
+      if ((a.num === null) !== (b.num === null)) return a.num === null ? 1 : -1;
+      return a.name.localeCompare(b.name, 'tr', { numeric: true });
+    });
+  }
+
+  const RING_LABELS = { takildi: 'Bilezik takıldı', takilmadi: 'Bilezik takılmadı', yok: 'Yavru yok' };
+
+  function ringToggleHtml(pair, clutch) {
+    const attrs = `data-act="set-ringed" data-id="${esc(pair.id)}" data-clutch="${esc(clutch.id)}"`;
+    return `
+      <div class="segmented seg-2 ring-toggle" role="group" aria-label="Bilezik durumu">
+        <button type="button" class="seg-btn no ${clutch.ringed ? '' : 'active'}" ${attrs} data-value="0">Bilezik takılmadı</button>
+        <button type="button" class="seg-btn yes ${clutch.ringed ? 'active' : ''}" ${attrs} data-value="1">Bilezik takıldı</button>
+      </div>`;
+  }
+
+  // Kafesin rengi: 'yavru' (yeşil) | 'yumurta' (kırmızı, henüz çıkmadı) | 'bos' (beyaz)
+  function cageSummary(cage) {
+    let chicks = 0;
+    let eggs = 0;
+    let age = null;
+    let incubating = null;
+    cage.pairs.forEach((p) => {
+      const c = currentClutch(p);
+      if (!c) return;
+      if (hasChicks(c)) {
+        chicks += c.chickCount;
+        const a = chickAge(p);
+        if (a && (age === null || a.days > age)) age = a.days;
+      } else if (c.eggCount > 0 || c.incubationStartDate) {
+        eggs += c.eggCount;
+        const pr = getProgress(p);
+        if (pr && pr.cls === 'kulucka') incubating = pr.value;
+      }
+    });
+    const first = cage.pairs[0];
+    const sameSpecies = cage.pairs.every((p) => p.speciesType === first.speciesType);
+    const info = {
+      species: sameSpecies ? SPECIES_LABELS[first.speciesType] : 'Karışık',
+      speciesCls: sameSpecies ? `sp-${first.speciesType}` : 'sp-mixed',
+      name: cage.pairs.length === 1 ? first.name : `${cage.pairs.length} çift`
+    };
+    if (chicks > 0 || cage.pairs.some((p) => hasChicks(currentClutch(p)))) {
+      return { ...info, kind: 'yavru', line1: `${chicks} yavru`, line2: age !== null ? `${age} günlük` : '', ring: ringStateOf(cage.pairs) };
+    }
+    if (eggs > 0 || incubating) {
+      return { ...info, kind: 'yumurta', line1: eggs > 0 ? `${eggs} yumurta` : 'Yumurtada', line2: incubating ? `Kuluçka ${incubating}` : '', ring: 'yok' };
+    }
+    const pr = cage.pairs.length === 1 ? getProgress(first) : null;
+    return { ...info, kind: 'bos', line1: pr ? pr.label.replace('. gün', '') : STATUS_LABELS[first.status], line2: '', ring: 'yok' };
+  }
+
+  function renderCages() {
+    const cages = getCages();
+    if (!cages.length) {
+      el.cagesContent.innerHTML = `
+        <div class="empty-state">
+          <h3>Henüz kafes yok</h3>
+          <p>Çift eklerken yazdığınız kafes numaraları burada sırayla görünür.</p>
+          <button type="button" class="btn btn-primary" data-act="add-pair">+ Çift Ekle</button>
+        </div>`;
+      return;
+    }
+    const counts = { yavru: 0, yumurta: 0, bos: 0 };
+    const tiles = cages.map((cage) => {
+      const sum = cageSummary(cage);
+      counts[sum.kind] += 1;
+      const band = sum.ring === 'yok' ? '' : `<span class="cage-band ${sum.ring}">${sum.ring === 'takildi' ? 'Bilezik takıldı' : 'Bilezik takılmadı'}</span>`;
+      return `
+        <button type="button" class="cage-cell" data-act="open-cage" data-cage="${esc(cage.key)}" aria-label="${esc(cage.name)}, ${esc(sum.name)}, ${esc(sum.line1)}">
+          <span class="cage-tile cage-${sum.kind}">
+            <span class="cage-top"><strong>${cage.num !== null ? cage.num : esc(cage.name.slice(0, 4))}</strong><i class="species-dot ${sum.speciesCls}"></i></span>
+            <span class="cage-species">${esc(sum.species)}</span>
+            <span class="cage-name">${esc(sum.name)}</span>
+            <span class="cage-l1">${esc(sum.line1)}</span>
+            <span class="cage-l2">${esc(sum.line2)}</span>
+          </span>
+          ${band}
+        </button>`;
+    }).join('');
+    el.cagesContent.innerHTML = `
+      <div class="cage-legend">
+        <span><i class="cage-dot cage-yavru"></i>Yavru var ${counts.yavru}</span>
+        <span><i class="cage-dot cage-yumurta"></i>Yumurtada ${counts.yumurta}</span>
+        <span><i class="cage-dot cage-bos"></i>Boş ${counts.bos}</span>
+      </div>
+      <div class="cage-grid">${tiles}</div>`;
+  }
+
+  function renderCageSheet() {
+    if (!openCageKey) return;
+    const cage = getCages().find((c) => c.key === openCageKey);
+    if (!cage) { closeSheet(el.cageSheet); return; }
+    el.cageTitle.textContent = cage.name;
+    el.cageSub.textContent = RING_LABELS[ringStateOf(cage.pairs)];
+
+    el.cageBody.innerHTML = cage.pairs.map((pair) => {
+      const clutch = currentClutch(pair);
+      const age = chickAge(pair);
+      let chicks;
+      if (hasChicks(clutch)) {
+        const rings = clutch.chicks.length
+          ? `<div class="ring-chips">${clutch.chicks.map((y) => `<span class="ring-chip static">${esc(y.ring)}</span>`).join('')}</div>`
+          : '<p class="muted-text">Bilezik numarası girilmedi.</p>';
+        chicks = `
+          <div class="stats-grid">
+            <div class="stat-box"><strong>${clutch.chickCount}</strong><span>Yavru</span></div>
+            <div class="stat-box"><strong>${age ? age.days : '–'}</strong><span>Günlük</span></div>
+            <div class="stat-box"><strong>${clutch.chicks.length}</strong><span>Bilezik no</span></div>
+          </div>
+          ${rings}
+          ${ringToggleHtml(pair, clutch)}`;
+      } else {
+        const progress = getProgress(pair);
+        chicks = `<p class="muted-text">${progress ? esc(progress.label) + '. ' : ''}Bu çiftte şu an yavru yok.</p>`;
+      }
+      return `
+        <div class="cage-pair">
+          <div class="pair-card-top">
+            <div class="pair-title-wrap">
+              <h3 class="pair-title">${speciesTag(pair)}${esc(pair.name)}</h3>
+              <p class="pair-sub">${esc([SPECIES_LABELS[pair.speciesType], pair.mutation].filter(Boolean).join(' • '))}</p>
+            </div>
+            <span class="status-pill status-${pair.status}">${STATUS_LABELS[pair.status]}</span>
+          </div>
+          <div class="parents">
+            <div><span class="meta-label">Baba (erkek)</span><span class="meta-value">${esc(pair.maleRing || '—')}</span></div>
+            <div><span class="meta-label">Anne (dişi)</span><span class="meta-value">${esc(pair.femaleRing || '—')}</span></div>
+          </div>
+          ${chicks}
+          <button type="button" class="btn btn-sm btn-outline w-full" data-act="open-pair" data-id="${esc(pair.id)}">Çift Detayını Aç</button>
+        </div>`;
+    }).join('');
+  }
+
+  function openCage(key) {
+    openCageKey = key;
+    renderCageSheet();
+    if (openCageKey) {
+      openSheet(el.cageSheet);
+      el.cageBody.scrollTop = 0;
+    }
+  }
+
   function renderAll() {
     applyTheme();
     renderStorageBanner();
@@ -1360,8 +1797,10 @@
     renderToday();
     renderPairs();
     renderCare();
+    renderCages();
     renderSettings();
     renderDetail();
+    renderCageSheet();
   }
 
   /* --------------------- Google E-Tablo Eşitleme --------------------- */
@@ -1553,6 +1992,7 @@
   function closeSheet(sheet) {
     sheet.classList.add('hidden');
     if (sheet === el.detailSheet) detailPairId = null;
+    if (sheet === el.cageSheet) openCageKey = null;
     if (sheet === el.confirmSheet) confirmCallback = null;
   }
 
@@ -1732,6 +2172,18 @@
     },
     'sug-newclutch': (d) => { const p = findPair(d.id); if (p) openClutchForm(p); },
     'toggle-routine': (d) => toggleRoutine(d.id),
+    'open-cage': (d) => openCage(d.cage),
+    'set-ringed': (d) => {
+      const c = findClutch(d);
+      if (!c) return;
+      const value = d.value === '1';
+      if (c.clutch.ringed === value) return;
+      c.clutch.ringed = value;
+      touchPair(c.pair);
+      commit();
+      renderAll();
+      showToast(value ? 'Bilezik takıldı olarak işaretlendi.' : 'Bilezik takılmadı olarak işaretlendi.');
+    },
     'rule-step': (d) => setRule(d.rule, state.rules[d.rule] + Number(d.step)),
     'edit-routine': (d) => {
       const target = visibleRoutines().find((r) => r.id === d.id);
@@ -1817,6 +2269,8 @@
     clutch.chickCount = Math.max(clutch.chickCount, clutch.chicks.length);
     clutch.fertileCount = Math.max(clutch.fertileCount, clutch.chickCount);
     clutch.eggCount = Math.max(clutch.eggCount, clutch.fertileCount);
+    // Tüm yavruların bileziği girildiyse kafes kendiliğinden "takıldı" olur
+    if (clutch.chicks.length >= clutch.chickCount) clutch.ringed = true;
     touchPair(pair);
     commit();
     renderAll();
@@ -2170,6 +2624,11 @@
   el.pasteImportForm.addEventListener('submit', (e) => {
     e.preventDefault();
     if (importJsonString(el.pasteJsonTextarea.value.trim())) closeSheet(el.pasteSheet);
+  });
+
+  el.excelButtons.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-export]');
+    if (b) exportExcel(b.dataset.export);
   });
 
   el.resetRulesBtn.addEventListener('click', () => {

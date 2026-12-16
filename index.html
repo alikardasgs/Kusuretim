@@ -122,7 +122,12 @@
         </div>
       </section>
 
-      <!-- 4. AYARLAR -->
+      <!-- 4. KAFESLER -->
+      <section id="tab-cages" class="tab-panel" aria-labelledby="nav-cages">
+        <div id="cagesContent"></div>
+      </section>
+
+      <!-- 5. AYARLAR -->
       <section id="tab-settings" class="tab-panel" aria-labelledby="nav-settings">
         <div class="card">
           <div class="card-head-inline">
@@ -171,6 +176,22 @@
             <button type="button" class="seg-btn" data-theme="auto">Otomatik</button>
             <button type="button" class="seg-btn" data-theme="light">Açık</button>
             <button type="button" class="seg-btn" data-theme="dark">Koyu</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Üretim Özeti</h2>
+          <p class="muted-text">Her turda çıkan toplam yavru sayısı.</p>
+          <div id="turSummary" class="mt-8"></div>
+          <div id="excelButtons" class="mt-12">
+            <button type="button" class="btn btn-primary w-full" data-export="all">Tüm Kuşları Excel'e Aktar</button>
+            <div class="export-grid">
+              <button type="button" class="btn btn-sm btn-outline" data-export="kanarya"><i class="species-dot sp-kanarya"></i>Kanarya</button>
+              <button type="button" class="btn btn-sm btn-outline" data-export="saka"><i class="species-dot sp-saka"></i>Saka</button>
+              <button type="button" class="btn btn-sm btn-outline" data-export="topaz"><i class="species-dot sp-topaz"></i>Topaz</button>
+              <button type="button" class="btn btn-sm btn-outline" data-export="satinet"><i class="species-dot sp-satinet"></i>Satinet</button>
+            </div>
+            <p class="muted-text mt-8">Telefonda paylaşım menüsü açılır; <strong>Excel</strong>'i ya da <strong>Dosyalara Kaydet</strong>'i seçin.</p>
           </div>
         </div>
 
@@ -232,6 +253,14 @@
         </span>
         <span>Bakım</span>
       </button>
+      <button type="button" class="nav-item" id="nav-cages" data-tab="cages">
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+        </span>
+        <span>Kafesler</span>
+      </button>
       <button type="button" class="nav-item" id="nav-settings" data-tab="settings">
         <span class="nav-icon-wrap">
           <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -241,6 +270,21 @@
         <span>Ayarlar</span>
       </button>
     </nav>
+  </div>
+
+  <!-- PANEL: KAFES -->
+  <div class="sheet-backdrop hidden" id="cageSheet" role="dialog" aria-modal="true" aria-labelledby="cageTitle">
+    <div class="sheet-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <div class="sheet-header-text">
+          <h2 id="cageTitle">Kafes</h2>
+          <p class="muted-text" id="cageSub"></p>
+        </div>
+        <button type="button" class="icon-btn" data-act="close-sheet" aria-label="Kapat">&times;</button>
+      </div>
+      <div class="sheet-body" id="cageBody"></div>
+    </div>
   </div>
 
   <!-- PANEL: ÇİFT DETAYI -->

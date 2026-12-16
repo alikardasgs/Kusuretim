@@ -71,6 +71,23 @@ Sağ üstteki gösterge her an ne olduğunu söyler:
 - **Yavru bilezikleri:** çift detayında kutuya bilezik numarasını yazıp **Ekle**'ye basın. Anne ve baba, çiftin bileziklerinden kendiliğinden gelir ve E-Tablodaki **Yavrular** sayfasına yazılır.
 - **Yeni Tur** önceki turu kapatır; eski turun verisi **Geçmiş Turlar**'da kalır.
 
+### Kafesler
+Alt menüdeki **Kafesler** sekmesi tüm kafesleri numara sırasıyla (1, 2, 3 …) 4'lü sıralar hâlinde gösterir; yeni eklenen kafes sırasındaki yerine girer.
+
+- **Yeşil:** kafeste yavru var. **Kırmızı:** yumurta var, henüz çıkmadı. **Beyaz:** yavru da yumurta da yok.
+- Her kutuda kafes numarası, bölüm (Kanarya, Saka, Topaz, Satinet) ve çift adı yazar. Yavrulu kafeste yavru sayısı ve kaç günlük oldukları, yumurtalı kafeste yumurta sayısı ve kuluçka günü görünür.
+- Yavrulu kafesin hemen altında bilezik kutusu vardır: **Bilezik takıldı** (yeşil çerçeveli) ya da **Bilezik takılmadı** (kırmızı).
+- Kutuya dokununca kafesteki çift, anne-baba bileziği, yavru sayısı ve yaşı açılır. Buradan **Bilezik takılmadı / Bilezik takıldı** seçilir.
+- Tüm yavruların bilezik numarası girilince durum kendiliğinden "takıldı" olur.
+- Kafes numarası çiftin **Kafes** alanından alınır ("Kafes 3", "3" veya "K3" yazılabilir).
+
+### Üretim özeti ve Excel'e aktarma
+**Ayarlar → Üretim Özeti** her turda (1. tur, 2. tur …) çıkan toplam yavru sayısını bölüm bölüm gösterir.
+
+- **Tüm Kuşları Excel'e Aktar:** Kanarya, Saka, Topaz ve Satinet ayrı sayfalarda; ayrıca "Yavrular" ve "Tur Özeti" sayfaları.
+- **Kanarya / Saka / Topaz / Satinet:** yalnızca o bölümün dosyası.
+- Telefonda düğmeye basınca paylaşım menüsü açılır; **Excel**'i seçerseniz dosya Excel'de açılır, **Dosyalara Kaydet** ile saklanır. Telefonda Excel yüklü değilse iPhone'da Numbers, Android'de Google E-Tablolar da açar.
+
 ### Üretim öncesi kür (30 gün)
 1. **Bakım → Kür Programı**'nda 1. günden 30. güne kadar her gün ne verileceğini yazın veya listeden seçin. Program bir kez yazılır.
 2. Bir çifti küre almak için çift detayında durumu **Kür** yapın. Başlangıç bugün sayılır; daha önce başladıysanız **Kür başlangıcı** tarihini değiştirin.
