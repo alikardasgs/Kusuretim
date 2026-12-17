@@ -37,10 +37,18 @@
         <span class="header-kicker" id="headerKicker">Saka &amp; Kanarya Üretim Pro</span>
         <h1 id="pageTitle">Bugün</h1>
       </div>
-      <button type="button" class="sync-chip local" id="syncChip" title="Eşitleme durumu — dokununca şimdi eşitler">
-        <span class="sync-dot" aria-hidden="true"></span>
-        <span id="syncChipLabel" aria-live="polite">Yalnızca bu cihazda</span>
-      </button>
+      <div class="header-actions">
+        <button type="button" class="sync-chip local" id="syncChip" title="Eşitleme durumu — dokununca şimdi eşitler">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span id="syncChipLabel" aria-live="polite">Yalnızca bu cihazda</span>
+        </button>
+        <button type="button" class="gear-btn" id="settingsBtn" aria-label="Ayarlar" title="Ayarlar">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2"/>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08A1.7 1.7 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03Z"/>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <div id="syncBanner" class="sync-banner hidden" role="status">
@@ -127,8 +135,13 @@
         <div id="cagesContent"></div>
       </section>
 
-      <!-- 5. AYARLAR -->
-      <section id="tab-settings" class="tab-panel" aria-labelledby="nav-settings">
+      <!-- 5. KASA -->
+      <section id="tab-kasa" class="tab-panel" aria-labelledby="nav-kasa">
+        <div id="kasaContent"></div>
+      </section>
+
+      <!-- 6. AYARLAR (sağ üstteki dişli ile açılır) -->
+      <section id="tab-settings" class="tab-panel" aria-labelledby="settingsBtn">
         <div class="card">
           <div class="card-head-inline">
             <h2>Google E-Tablo Eşitleme</h2>
@@ -261,13 +274,13 @@
         </span>
         <span>Kafesler</span>
       </button>
-      <button type="button" class="nav-item" id="nav-settings" data-tab="settings">
+      <button type="button" class="nav-item" id="nav-kasa" data-tab="kasa">
         <span class="nav-icon-wrap">
           <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>
+            <rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M16 15h2"/>
           </svg>
         </span>
-        <span>Ayarlar</span>
+        <span>Kasa</span>
       </button>
     </nav>
   </div>
@@ -420,6 +433,90 @@
         <div class="sheet-footer">
           <button type="button" class="btn btn-danger-outline hidden" id="deleteClutchBtn">Sil</button>
           <button type="submit" class="btn btn-primary flex-1">Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- PANEL: YAVRU SATIŞI -->
+  <div class="sheet-backdrop hidden" id="saleSheet" role="dialog" aria-modal="true" aria-labelledby="saleSheetTitle">
+    <div class="sheet-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="saleSheetTitle">Yavru Satışı</h2>
+        <button type="button" class="icon-btn" data-act="close-sheet" aria-label="Kapat">&times;</button>
+      </div>
+      <form id="saleForm" class="sheet-body">
+        <input type="hidden" id="saleIdInput">
+        <div class="form-group">
+          <label for="saleClutchSelect">Hangi çiftin yavrusu?</label>
+          <select id="saleClutchSelect"></select>
+        </div>
+        <div class="form-group">
+          <span class="field-label">Satılan yavrular</span>
+          <div id="saleChicksBox"></div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="salePriceInput">Yavru başı fiyat (₺)</label>
+            <input type="number" id="salePriceInput" min="0" step="any" inputmode="decimal" placeholder="0" class="money-input">
+          </div>
+          <div class="form-group">
+            <label for="saleDateInput">Tarih</label>
+            <input type="date" id="saleDateInput">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="saleBuyerInput">Alıcı (isteğe bağlı)</label>
+          <input type="text" id="saleBuyerInput" maxlength="60" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label for="saleNoteInput">Not</label>
+          <input type="text" id="saleNoteInput" maxlength="160" placeholder="Örn: kapora alındı" autocomplete="off">
+        </div>
+        <div class="sale-total hidden" id="saleTotalBox"></div>
+        <p class="muted-text" id="saleHint"></p>
+        <div class="sheet-footer">
+          <button type="button" class="btn btn-danger-outline hidden" id="deleteSaleBtn">Sil</button>
+          <button type="submit" class="btn btn-primary flex-1" id="saleSubmitBtn">Satışı Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- PANEL: GİDER / DİĞER GELİR -->
+  <div class="sheet-backdrop hidden" id="entrySheet" role="dialog" aria-modal="true" aria-labelledby="entrySheetTitle">
+    <div class="sheet-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 id="entrySheetTitle">Yeni Kayıt</h2>
+        <button type="button" class="icon-btn" data-act="close-sheet" aria-label="Kapat">&times;</button>
+      </div>
+      <form id="entryForm" class="sheet-body">
+        <input type="hidden" id="entryIdInput">
+        <div class="segmented seg-2" id="entryTypeTabs" role="group" aria-label="Kayıt türü">
+          <button type="button" class="seg-btn active" data-type="expense">Gider</button>
+          <button type="button" class="seg-btn" data-type="income">Diğer Gelir</button>
+        </div>
+        <div class="form-group">
+          <label for="entryAmountInput">Tutar (₺)</label>
+          <input type="number" id="entryAmountInput" min="0" step="any" inputmode="decimal" placeholder="0" class="money-input">
+        </div>
+        <div class="form-group">
+          <span class="field-label" id="entryCatLabel">Nereye harcandı?</span>
+          <div class="pick-chips" id="entryCatBox"></div>
+        </div>
+        <div class="form-group">
+          <label for="entryDescInput">Açıklama</label>
+          <input type="text" id="entryDescInput" maxlength="120" placeholder="Örn: Yem (25 kg)" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label for="entryDateInput">Tarih</label>
+          <input type="date" id="entryDateInput">
+        </div>
+        <div class="sheet-footer">
+          <button type="button" class="btn btn-danger-outline hidden" id="deleteEntryBtn">Sil</button>
+          <button type="submit" class="btn btn-primary flex-1" id="entrySubmitBtn">Gideri Kaydet</button>
         </div>
       </form>
     </div>

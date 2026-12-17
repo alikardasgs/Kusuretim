@@ -36,7 +36,12 @@
   const SPECIES_LABELS = { kanarya: 'Kanarya', saka: 'Saka', topaz: 'Topaz', satinet: 'Satinet' };
   const SPECIES_ORDER = ['kanarya', 'saka', 'topaz', 'satinet'];
 
-  const TAB_TITLES = { today: 'Bugün', pairs: 'Çiftler', care: 'Bakım', cages: 'Kafesler', settings: 'Ayarlar' };
+  const TAB_TITLES = { today: 'Bugün', pairs: 'Çiftler', care: 'Bakım', cages: 'Kafesler', kasa: 'Kasa', settings: 'Ayarlar' };
+
+  const EXPENSE_CATS = ['Yem', 'Vitamin / İlaç', 'Kafes / Malzeme', 'Bilezik', 'Veteriner', 'Kuş alımı', 'Diğer'];
+  const INCOME_CATS = ['Damızlık kuş satışı', 'Malzeme satışı', 'Diğer'];
+  const ENTRY_TYPES = { sale: 'Yavru satışı', income: 'Diğer gelir', expense: 'Gider' };
+  const TR_MONTHS_LONG = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
   const DEFAULT_ROUTINES = [
     { id: 'mama', title: 'Yumurta / Kuru Mama', category: 'Beslenme', frequency: 'Günlük (yavru varsa 2×)', isDefault: true },
@@ -250,6 +255,40 @@
     return out;
   }
 
+  // Kasa kaydı: yavru satışı, diğer gelir ya da gider
+  function normalizeEntry(e, fallbackTs) {
+    const type = ENTRY_TYPES[e.type] ? e.type : 'expense';
+    const amount = Math.round(Math.max(0, Number(e.amount) || 0) * 100) / 100;
+    const updatedAt = typeof e.updatedAt === 'string' && e.updatedAt ? e.updatedAt : fallbackTs;
+    const chickIds = Array.isArray(e.chickIds) ? e.chickIds.map(String) : [];
+    const unringed = clampCount(e.unringed);
+    return {
+      id: String(e.id || uid('kasa')),
+      type,
+      date: cleanDate(e.date) || todayIso(),
+      amount,
+      category: cleanStr(e.category, 40),
+      desc: cleanStr(e.desc, 120),
+      buyer: cleanStr(e.buyer, 60),
+      note: cleanStr(e.note, 160),
+      // Yalnızca satışlarda: hangi turdan, hangi yavrular
+      pairId: type === 'sale' ? String(e.pairId || '') : '',
+      clutchId: type === 'sale' ? String(e.clutchId || '') : '',
+      chickIds: type === 'sale' ? chickIds : [],
+      unringed: type === 'sale' ? unringed : 0,
+      count: type === 'sale' ? Math.max(1, chickIds.length + unringed) : 0,
+      unitPrice: type === 'sale' ? Math.max(0, Number(e.unitPrice) || 0) : 0,
+      // Çift sonradan silinse de kayıt okunabilsin diye o anki bilgiler
+      pairName: cleanStr(e.pairName, 48),
+      cage: cleanStr(e.cage, 32),
+      species: SPECIES_LABELS[e.species] ? e.species : '',
+      rings: Array.isArray(e.rings) ? e.rings.map((r) => cleanStr(r, 32)) : [],
+      createdAt: typeof e.createdAt === 'string' && e.createdAt ? e.createdAt : updatedAt,
+      updatedAt,
+      deleted: Boolean(e.deleted)
+    };
+  }
+
   function normalizeKurPlan(k) {
     const src = k && Array.isArray(k.days) ? k.days : [];
     return {
@@ -275,7 +314,8 @@
       routines: DEFAULT_ROUTINES.map((r) => normalizeRoutine(r)),
       careLogs: {},
       kurPlan: normalizeKurPlan(null),
-      rules: normalizeRules(null)
+      rules: normalizeRules(null),
+      ledger: []
     };
   }
 
@@ -326,6 +366,12 @@
 
     base.kurPlan = normalizeKurPlan(raw.kurPlan);
     base.rules = normalizeRules(raw.rules);
+    if (Array.isArray(raw.ledger)) {
+      base.ledger = raw.ledger
+        .filter((e) => e && typeof e === 'object')
+        .map((e) => normalizeEntry(e, fallbackTs))
+        .filter((e) => !isExpiredTombstone(e));
+    }
     return base;
   }
 
@@ -429,7 +475,8 @@
       routines,
       careLogs,
       kurPlan: pickNewer(a.kurPlan, b.kurPlan),
-      rules: pickNewer(a.rules, b.rules)
+      rules: pickNewer(a.rules, b.rules),
+      ledger: mergeById(a.ledger, b.ledger)
     };
   }
 
@@ -448,7 +495,8 @@
       r: [...s.routines].sort(byId),
       c: care,
       k: s.kurPlan,
-      u: s.rules
+      u: s.rules,
+      l: [...s.ledger].sort(byId)
     });
   }
 
@@ -579,6 +627,42 @@
     return last && !last.closed ? last : null;
   }
 
+  // Satış kayıtlarından: hangi turdan kaç yavru ve hangi bilezikler satıldı
+  let soldCache = null;
+
+  function soldIndex() {
+    if (soldCache && soldCache.src === state.ledger && soldCache.seq === changeSeq) return soldCache.map;
+    const map = new Map();
+    state.ledger.forEach((e) => {
+      if (e.deleted || e.type !== 'sale' || !e.clutchId) return;
+      if (!map.has(e.clutchId)) map.set(e.clutchId, { count: 0, ids: new Set() });
+      const rec = map.get(e.clutchId);
+      rec.count += e.count;
+      e.chickIds.forEach((id) => rec.ids.add(id));
+    });
+    soldCache = { src: state.ledger, seq: changeSeq, map };
+    return map;
+  }
+
+  function soldCount(clutch) {
+    const rec = soldIndex().get(clutch.id);
+    return rec ? Math.min(rec.count, clutch.chickCount) : 0;
+  }
+
+  function isChickSold(clutch, chickId) {
+    const rec = soldIndex().get(clutch.id);
+    return Boolean(rec && rec.ids.has(chickId));
+  }
+
+  // Kafeste hâlâ duran yavru sayısı
+  function remainingChicks(clutch) {
+    return Math.max(0, clutch.chickCount - soldCount(clutch));
+  }
+
+  function isSoldOut(clutch) {
+    return clutch.chickCount > 0 && remainingChicks(clutch) === 0;
+  }
+
   function isDone(date, routineId) {
     const day = state.careLogs[date];
     return Boolean(day && day[routineId] && day[routineId].d);
@@ -616,6 +700,8 @@
     if (hatchActual || clutch.fertileCount > 0 || clutch.chickCount > 0) skip.add('candling');
     if (hatchActual || clutch.chickCount > 0) skip.add('hatch');
     if (clutch.ringed || (clutch.chicks.length > 0 && clutch.chicks.length >= clutch.chickCount)) skip.add('ringing');
+    // Yavruların hepsi satıldıysa bekleyen iş kalmaz
+    if (isSoldOut(clutch)) { skip.add('ringing'); skip.add('weaning'); }
 
     const upcoming = list
       .filter((m) => !skip.has(m.key))
@@ -709,6 +795,9 @@
     const sched = computeMilestones(currentClutch(pair));
     if (!sched) return null;
     const age = chickAge(pair);
+    if (age && isSoldOut(currentClutch(pair))) {
+      return { label: 'Yavruların hepsi satıldı', pct: 100, cls: 'yavru', value: 'satıldı' };
+    }
     if (age) {
       return {
         label: `Yavrular ${age.days} günlük${age.estimated ? ' (tahmini)' : ''}`,
@@ -775,6 +864,11 @@
     'clutchNoteInput', 'clutchClosedInput', 'clutchClosedRow', 'deleteClutchBtn',
     'routineSheet', 'routineSheetTitle', 'routineForm', 'routineIdInput', 'routineTitleInput', 'routineFreqInput', 'routineSubmitBtn', 'deleteRoutineBtn',
     'pasteSheet', 'pasteImportForm', 'pasteJsonTextarea',
+    'kasaContent', 'settingsBtn',
+    'saleSheet', 'saleSheetTitle', 'saleForm', 'saleIdInput', 'saleClutchSelect', 'saleChicksBox', 'salePriceInput', 'saleDateInput',
+    'saleBuyerInput', 'saleNoteInput', 'saleTotalBox', 'saleHint', 'deleteSaleBtn', 'saleSubmitBtn',
+    'entrySheet', 'entrySheetTitle', 'entryForm', 'entryIdInput', 'entryTypeTabs', 'entryAmountInput', 'entryCatLabel', 'entryCatBox',
+    'entryDescInput', 'entryDateInput', 'deleteEntryBtn', 'entrySubmitBtn',
     'confirmSheet', 'confirmTitle', 'confirmMessage', 'confirmOkBtn', 'toast'
   ].forEach((id) => { el[id] = $(id); });
 
@@ -1028,16 +1122,21 @@
   }
 
   function chicksHtml(pair, clutch, editable) {
-    const chips = clutch.chicks.map((y) => `
-      <span class="ring-chip">${esc(y.ring)}
+    const chips = clutch.chicks.map((y) => (isChickSold(clutch, y.id)
+      ? `<span class="ring-chip sold">${esc(y.ring)}<em>satıldı</em></span>`
+      : `<span class="ring-chip">${esc(y.ring)}
         <button type="button" data-act="del-chick" data-id="${esc(pair.id)}" data-clutch="${esc(clutch.id)}" data-chick="${esc(y.id)}" aria-label="${esc(y.ring)} bileziğini sil">&times;</button>
-      </span>`).join('');
+      </span>`)).join('');
+    const sold = soldCount(clutch);
+    const soldNote = sold ? `<p class="muted-text sold-note">${sold} yavru satıldı, ${remainingChicks(clutch)} yavru kafeste.</p>` : '';
     const form = editable ? `
       <form class="ring-add" data-form="add-chick" data-id="${esc(pair.id)}" data-clutch="${esc(clutch.id)}">
         <input type="text" name="ring" placeholder="Yavru bilezik no" maxlength="32" autocapitalize="characters" autocomplete="off" aria-label="Yavru bilezik numarası" required>
         <button type="submit" class="btn btn-sm btn-primary">Ekle</button>
       </form>` : '';
-    return `${chips ? `<div class="ring-chips">${chips}</div>` : ''}${form}`;
+    const sell = remainingChicks(clutch) > 0
+      ? `<button type="button" class="btn btn-sm btn-outline w-full sell-btn" data-act="add-sale" data-id="${esc(pair.id)}" data-clutch="${esc(clutch.id)}">Yavru Sat</button>` : '';
+    return `${chips ? `<div class="ring-chips">${chips}</div>` : ''}${soldNote}${form}${sell}`;
   }
 
   function renderDetail() {
@@ -1117,7 +1216,7 @@
       if (clutch.note) html += `<p class="pair-notes">${esc(clutch.note)}</p>`;
       html += `
           <div class="section-row-header mt-12"><h3>Yavru Bilezikleri</h3></div>
-          ${hasChicks(clutch) ? ringToggleHtml(pair, clutch) : ''}
+          ${hasLiveChicks(clutch) ? ringToggleHtml(pair, clutch) : ''}
           ${chicksHtml(pair, clutch, true)}
         </div>`;
     } else if (!kur) {
@@ -1491,12 +1590,12 @@
   }
 
   function speciesSheet(species, pairs) {
-    const rows = [['Kafes', 'Çift', 'Mutasyon', 'Baba bilezik', 'Anne bilezik', 'Durum', 'Tur', 'Yatış', 'Çıkış', 'Yumurta', 'Dolu', 'Yavru', 'Yavru yaşı (gün)', 'Bilezik', 'Yavru bilezik no']];
-    const total = { egg: 0, fertile: 0, chick: 0 };
+    const rows = [['Kafes', 'Çift', 'Mutasyon', 'Baba bilezik', 'Anne bilezik', 'Durum', 'Tur', 'Yatış', 'Çıkış', 'Yumurta', 'Dolu', 'Yavru', 'Satılan', 'Yavru yaşı (gün)', 'Bilezik', 'Yavru bilezik no']];
+    const total = { egg: 0, fertile: 0, chick: 0, sold: 0 };
     [...pairs].sort(byCage).forEach((p) => {
       const base = [cageInfoOf(p).name, p.name, p.mutation, p.maleRing, p.femaleRing];
       if (!p.clutches.length) {
-        rows.push([...base, STATUS_LABELS[p.status], '', '', '', '', '', '', '', '', '']);
+        rows.push([...base, STATUS_LABELS[p.status], '', '', '', '', '', '', '', '', '', '']);
         return;
       }
       p.clutches.forEach((c, i) => {
@@ -1504,14 +1603,14 @@
         const age = current ? chickAge(p) : null;
         let ring = '';
         if (hasChicks(c)) ring = (c.ringed || (c.chicks.length > 0 && c.chicks.length >= c.chickCount)) ? { v: 'Takıldı', s: 2 } : { v: 'Takılmadı', s: 3 };
-        total.egg += c.eggCount; total.fertile += c.fertileCount; total.chick += c.chickCount;
+        total.egg += c.eggCount; total.fertile += c.fertileCount; total.chick += c.chickCount; total.sold += soldCount(c);
         rows.push([...base, current ? STATUS_LABELS[p.status] : 'Tamamlandı', i + 1, trDate(c.incubationStartDate), trDate(c.hatchDate),
-          c.eggCount, c.fertileCount, c.chickCount, age ? age.days : '', ring, c.chicks.map((y) => y.ring).join(', ')]);
+          c.eggCount, c.fertileCount, c.chickCount, soldCount(c), age ? age.days : '', ring, c.chicks.map((y) => y.ring).join(', ')]);
       });
     });
     const t = (v) => ({ v, s: 4 });
-    rows.push([t('TOPLAM'), t(''), t(''), t(''), t(''), t(''), t(''), t(''), t(''), t(total.egg), t(total.fertile), t(total.chick), t(''), t(''), t('')]);
-    return { name: SPECIES_LABELS[species], widths: [10, 22, 18, 16, 16, 12, 6, 12, 12, 9, 7, 7, 15, 12, 40], rows };
+    rows.push([t('TOPLAM'), t(''), t(''), t(''), t(''), t(''), t(''), t(''), t(''), t(total.egg), t(total.fertile), t(total.chick), t(total.sold), t(''), t(''), t('')]);
+    return { name: SPECIES_LABELS[species], widths: [10, 22, 18, 16, 16, 12, 6, 12, 12, 9, 7, 7, 8, 15, 12, 40], rows };
   }
 
   function chicksSheet(pairs) {
@@ -1539,20 +1638,38 @@
     return { name: 'Tur Özeti', widths: [10, ...speciesList.map(() => 15), 14, 15], rows };
   }
 
-  async function exportExcel(species) {
-    const all = visiblePairs();
-    const list = species === 'all' ? SPECIES_ORDER : [species];
-    const pairs = all.filter((p) => list.includes(p.speciesType));
-    if (!pairs.length) {
-      showToast(species === 'all' ? 'Aktarılacak çift yok.' : `${SPECIES_LABELS[species]} bölümünde çift yok.`);
-      return;
-    }
-    const sheets = list.map((sp) => speciesSheet(sp, pairs.filter((p) => p.speciesType === sp)));
-    sheets.push(chicksSheet(pairs), turSheet(pairs, list));
-    const blob = buildXlsx(sheets);
-    const label = species === 'all' ? 'Tum-Kuslar' : SPECIES_LABELS[species];
-    const filename = `Uretim-Pro-${label}-${todayIso()}.xlsx`;
+  function kasaSheets() {
+    const entries = ledgerEntries().sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : (a.createdAt < b.createdAt ? 1 : -1)));
+    const rows = [['Tarih', 'Tür', 'Kategori', 'Açıklama', 'Çift', 'Kafes', 'Yavru bilezik no', 'Alıcı', 'Adet', 'Gelir (₺)', 'Gider (₺)', 'Not']];
+    const tot = ledgerTotals(entries);
+    entries.forEach((e) => {
+      const sale = e.type === 'sale';
+      rows.push([trDate(e.date), ENTRY_TYPES[e.type], sale ? (SPECIES_LABELS[e.species] || e.category) : e.category, e.desc, e.pairName, e.cage,
+        sale ? [...e.rings, ...(e.count > e.rings.length ? [`Bileziksiz ${e.count - e.rings.length}`] : [])].join(', ') : '', e.buyer, sale ? e.count : '',
+        e.type === 'expense' ? '' : { v: e.amount, s: 2 }, e.type === 'expense' ? { v: e.amount, s: 3 } : '', e.note]);
+    });
+    const t = (v) => ({ v, s: 4 });
+    rows.push([t('TOPLAM'), t(''), t(''), t(''), t(''), t(''), t(''), t(''), t(tot.chicks), t(tot.income), t(tot.expense), t(`Kâr/Zarar: ${tot.profit}`)]);
 
+    const months = {};
+    entries.forEach((e) => {
+      const k = e.date.slice(0, 7);
+      if (!months[k]) months[k] = [];
+      months[k].push(e);
+    });
+    const mrows = [['Ay', 'Satılan yavru', 'Yavru geliri (₺)', 'Diğer gelir (₺)', 'Toplam gelir (₺)', 'Gider (₺)', 'Kâr / Zarar (₺)']];
+    Object.keys(months).sort().forEach((k) => {
+      const m = ledgerTotals(months[k]);
+      mrows.push([`${TR_MONTHS_LONG[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`, m.chicks, m.saleIncome, m.otherIncome, m.income, m.expense, { v: m.profit, s: m.profit < 0 ? 3 : 2 }]);
+    });
+    mrows.push([t('TOPLAM'), t(tot.chicks), t(tot.saleIncome), t(tot.otherIncome), t(tot.income), t(tot.expense), t(tot.profit)]);
+    return [
+      { name: 'Kasa Hareketleri', widths: [12, 14, 20, 26, 22, 10, 34, 18, 7, 12, 12, 26], rows },
+      { name: 'Aylık Özet', widths: [16, 14, 16, 16, 16, 12, 16], rows: mrows }
+    ];
+  }
+
+  async function deliverXlsx(blob, filename) {
     // Telefonda paylaşım menüsü açılır: "Excel'de aç" ya da "Dosyalara Kaydet" seçilir
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     if (coarse && typeof File === 'function' && navigator.canShare) {
@@ -1579,6 +1696,29 @@
     } catch (_) {
       showToast('Dosya indirilemedi. Tarayıcıda açıp yeniden deneyin.');
     }
+  }
+
+  function exportKasa() {
+    if (!ledgerEntries().length) { showToast('Kasada aktarılacak kayıt yok.'); return; }
+    deliverXlsx(buildXlsx(kasaSheets()), `Uretim-Pro-Kasa-${todayIso()}.xlsx`);
+  }
+
+  async function exportExcel(species) {
+    const all = visiblePairs();
+    const list = species === 'all' ? SPECIES_ORDER : [species];
+    const pairs = all.filter((p) => list.includes(p.speciesType));
+    if (!pairs.length) {
+      showToast(species === 'all' ? 'Aktarılacak çift yok.' : `${SPECIES_LABELS[species]} bölümünde çift yok.`);
+      return;
+    }
+    const sheets = list.map((sp) => speciesSheet(sp, pairs.filter((p) => p.speciesType === sp)));
+    sheets.push(chicksSheet(pairs), turSheet(pairs, list));
+    if (species === 'all' && ledgerEntries().length) sheets.push(...kasaSheets());
+    const blob = buildXlsx(sheets);
+    const label = species === 'all' ? 'Tum-Kuslar' : SPECIES_LABELS[species];
+    const filename = `Uretim-Pro-${label}-${todayIso()}.xlsx`;
+
+    await deliverXlsx(blob, filename);
   }
 
   function renderRules() {
@@ -1608,12 +1748,312 @@
     renderAll();
   }
 
+  /* ------------------------------- Kasa ------------------------------- */
+
+  let kasaMode = 'month';            // 'month' | 'year' | 'all'
+  let kasaYear = new Date().getFullYear();
+  let kasaMonth = new Date().getMonth();   // 0-11
+
+  function money(n) {
+    const v = Math.round((Number(n) || 0) * 100) / 100;
+    return `₺${Math.abs(v).toLocaleString('tr-TR', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`;
+  }
+
+  function signedMoney(n) {
+    return `${n < 0 ? '−' : '+'}${money(n)}`;
+  }
+
+  function ledgerEntries() {
+    return state.ledger.filter((e) => !e.deleted);
+  }
+
+  function inKasaPeriod(e) {
+    if (kasaMode === 'all') return true;
+    if (kasaMode === 'year') return e.date.slice(0, 4) === String(kasaYear);
+    return e.date.slice(0, 7) === `${kasaYear}-${String(kasaMonth + 1).padStart(2, '0')}`;
+  }
+
+  function ledgerTotals(list) {
+    const t = { saleIncome: 0, otherIncome: 0, expense: 0, chicks: 0, sales: 0, incomes: 0, expenses: 0 };
+    list.forEach((e) => {
+      if (e.type === 'sale') { t.saleIncome += e.amount; t.chicks += e.count; t.sales += 1; }
+      else if (e.type === 'income') { t.otherIncome += e.amount; t.incomes += 1; }
+      else { t.expense += e.amount; t.expenses += 1; }
+    });
+    t.income = t.saleIncome + t.otherIncome;
+    t.profit = t.income - t.expense;
+    return t;
+  }
+
+  function entryTitle(e) {
+    if (e.type === 'sale') return `${e.count} yavru satışı`;
+    return e.desc || e.category || ENTRY_TYPES[e.type];
+  }
+
+  function entrySub(e) {
+    if (e.type === 'sale') return [e.pairName, e.buyer].filter(Boolean).join(' · ') || 'Yavru satışı';
+    return `${ENTRY_TYPES[e.type]} · ${e.category || 'Diğer'}`;
+  }
+
+  function kasaPeriodLabel() {
+    if (kasaMode === 'all') return 'Tüm zamanlar';
+    if (kasaMode === 'year') return String(kasaYear);
+    return `${TR_MONTHS_LONG[kasaMonth]} ${kasaYear}`;
+  }
+
+  function renderKasa() {
+    const all = ledgerEntries();
+    const list = all.filter(inKasaPeriod).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : (a.createdAt < b.createdAt ? 1 : -1)));
+    const t = ledgerTotals(list);
+
+    const incomeNote = [t.chicks ? `${t.chicks} yavru` : '', t.incomes ? `${t.incomes} diğer` : ''].filter(Boolean).join(' + ');
+    let html = `
+      <div class="segmented seg-3" id="kasaModeTabs" role="group" aria-label="Dönem">
+        ${[['month', 'Aylık'], ['year', 'Yıllık'], ['all', 'Toplam']].map(([m, l]) => `<button type="button" class="seg-btn ${kasaMode === m ? 'active' : ''}" data-act="kasa-mode" data-mode="${m}">${l}</button>`).join('')}
+      </div>
+      <div class="kasa-period">
+        ${kasaMode === 'all' ? '<span></span>' : '<button type="button" class="icon-btn" data-act="kasa-step" data-step="-1" aria-label="Önceki dönem">‹</button>'}
+        <strong id="kasaPeriodLabel">${esc(kasaPeriodLabel())}</strong>
+        ${kasaMode === 'all' ? '<span></span>' : '<button type="button" class="icon-btn" data-act="kasa-step" data-step="1" aria-label="Sonraki dönem">›</button>'}
+      </div>
+      <div class="kasa-hero">
+        <span class="kasa-hero-label">${t.profit < 0 ? 'Zarar' : 'Kâr'}</span>
+        <strong class="kasa-hero-value ${t.profit < 0 ? 'neg' : ''}" id="kasaProfit">${signedMoney(t.profit)}</strong>
+        <div class="kasa-hero-two">
+          <div><span>Gelir${incomeNote ? ` · ${incomeNote}` : ''}</span><b id="kasaIncome">${money(t.income)}</b></div>
+          <div><span>Gider${t.expenses ? ` · ${t.expenses} kayıt` : ''}</span><b id="kasaExpense">${money(t.expense)}</b></div>
+        </div>
+      </div>
+      <div class="kasa-actions">
+        <button type="button" class="btn btn-primary" data-act="add-sale">+ Satış</button>
+        <button type="button" class="btn btn-outline" data-act="add-income">+ Gelir</button>
+        <button type="button" class="btn btn-outline" data-act="add-expense">+ Gider</button>
+      </div>`;
+
+    if (!all.length) {
+      html += `
+        <div class="empty-state">
+          <h3>Kasa boş</h3>
+          <p>Yavru sattığınızda <strong>+ Satış</strong>, harcama yaptığınızda <strong>+ Gider</strong> ile kaydedin. Kâr ve zarar kendiliğinden hesaplanır.</p>
+        </div>`;
+      el.kasaContent.innerHTML = html;
+      return;
+    }
+
+    // Grafik: yıllıkta aylar, toplamda yıllar
+    if (kasaMode !== 'month') {
+      const buckets = [];
+      if (kasaMode === 'year') {
+        for (let m = 0; m < 12; m += 1) buckets.push({ label: TR_MONTHS[m][0], key: `${kasaYear}-${String(m + 1).padStart(2, '0')}`, inc: 0, exp: 0 });
+        list.forEach((e) => {
+          const b = buckets[Number(e.date.slice(5, 7)) - 1];
+          if (e.type === 'expense') b.exp += e.amount; else b.inc += e.amount;
+        });
+      } else {
+        const years = [...new Set(list.map((e) => e.date.slice(0, 4)))].sort();
+        years.forEach((y) => buckets.push({ label: y, key: y, inc: 0, exp: 0 }));
+        list.forEach((e) => {
+          const b = buckets.find((x) => x.key === e.date.slice(0, 4));
+          if (e.type === 'expense') b.exp += e.amount; else b.inc += e.amount;
+        });
+      }
+      const max = Math.max(1, ...buckets.map((b) => Math.max(b.inc, b.exp)));
+      if (buckets.length) {
+        html += `
+          <div class="card kasa-card">
+            <h2>${kasaMode === 'year' ? 'Aylara göre gelir ve gider' : 'Yıllara göre gelir ve gider'}</h2>
+            <div class="kasa-legend"><span><i class="inc"></i>Gelir</span><span><i class="exp"></i>Gider</span></div>
+            <div class="kasa-bars" role="img" aria-label="Gelir ve gider grafiği">
+              ${buckets.map((b) => `<div title="${esc(b.label)}: gelir ${money(b.inc)}, gider ${money(b.exp)}"><u class="inc" style="height:${Math.round((b.inc / max) * 100)}%"></u><u class="exp" style="height:${Math.round((b.exp / max) * 100)}%"></u></div>`).join('')}
+            </div>
+            <div class="kasa-bars-x">${buckets.map((b) => `<span>${esc(b.label)}</span>`).join('')}</div>
+          </div>`;
+      }
+    }
+
+    // Giderlerin dağılımı
+    const cats = {};
+    list.forEach((e) => { if (e.type === 'expense') cats[e.category || 'Diğer'] = (cats[e.category || 'Diğer'] || 0) + e.amount; });
+    const catList = Object.entries(cats).sort((a, b) => b[1] - a[1]);
+    if (catList.length) {
+      const top = catList[0][1] || 1;
+      html += `
+        <div class="card kasa-card">
+          <h2>Giderler nereye gitti?</h2>
+          ${catList.map(([name, sum]) => `<div class="kasa-cat"><span>${esc(name)}</span><div><u style="width:${Math.max(3, Math.round((sum / top) * 100))}%"></u></div><b>${money(sum)}</b></div>`).join('')}
+        </div>`;
+    }
+
+    html += `<h2 class="section-title">Hareketler <span class="badge">${list.length}</span></h2>`;
+    if (list.length) {
+      html += `<div class="list-card">${list.map((e) => {
+        const dt = parseIsoDate(e.date);
+        return `
+          <div class="list-row" data-act="edit-entry" data-id="${esc(e.id)}" role="button" tabindex="0">
+            <div class="date-tile"><strong>${dt.getDate()}</strong><span>${TR_MONTHS[dt.getMonth()]}${kasaMode === 'all' ? ` ${String(dt.getFullYear()).slice(2)}` : ''}</span></div>
+            <div class="row-body"><span class="row-title">${esc(entryTitle(e))}</span><span class="row-sub">${esc(entrySub(e))}</span></div>
+            <span class="kasa-amount ${e.type === 'expense' ? 'neg' : 'pos'}">${e.type === 'expense' ? '−' : '+'}${money(e.amount)}</span>
+          </div>`;
+      }).join('')}</div>`;
+    } else {
+      html += '<p class="hint-text">Bu dönemde kayıt yok.</p>';
+    }
+    html += '<button type="button" class="btn btn-outline w-full mt-12" data-act="export-kasa">Kasayı Excel\'e Aktar</button>';
+    el.kasaContent.innerHTML = html;
+  }
+
+  // ---- Yavru satışı ----
+  let saleDraft = null;   // { pairId, clutchId, selected: Set, unringed }
+
+  function sellableClutches() {
+    const out = [];
+    [...visiblePairs()].sort(byCage).forEach((p) => {
+      p.clutches.forEach((c, i) => {
+        if (remainingChicks(c) > 0) out.push({ pair: p, clutch: c, no: i + 1 });
+      });
+    });
+    return out;
+  }
+
+  function saleContext() {
+    if (!saleDraft) return null;
+    const pair = findPair(saleDraft.pairId);
+    const clutch = pair && pair.clutches.find((c) => c.id === saleDraft.clutchId);
+    return clutch ? { pair, clutch } : null;
+  }
+
+  function renderSaleDynamic() {
+    const ctx = saleContext();
+    if (!ctx) {
+      el.saleChicksBox.innerHTML = '<p class="muted-text">Satılabilecek yavru yok. Önce bir turda yavru sayısını girin.</p>';
+      el.saleTotalBox.classList.add('hidden');
+      el.saleHint.textContent = '';
+      return;
+    }
+    const { pair, clutch } = ctx;
+    const liveRinged = clutch.chicks.filter((y) => !isChickSold(clutch, y.id));
+    const maxUnringed = Math.max(0, remainingChicks(clutch) - liveRinged.length);
+    saleDraft.unringed = Math.min(saleDraft.unringed, maxUnringed);
+    const count = saleDraft.selected.size + saleDraft.unringed;
+
+    el.saleChicksBox.innerHTML = `
+      ${liveRinged.length ? `<div class="pick-chips">${liveRinged.map((y) => `<button type="button" class="pick-chip ${saleDraft.selected.has(y.id) ? 'active' : ''}" data-act="sale-toggle" data-chick="${esc(y.id)}" aria-pressed="${saleDraft.selected.has(y.id)}">${esc(y.ring)}</button>`).join('')}</div>` : ''}
+      ${maxUnringed > 0 ? `
+        <div class="rule-row sale-unringed">
+          <label><strong>Bileziksiz yavru</strong><span>Kafeste ${maxUnringed} bileziksiz yavru var</span></label>
+          <div class="stepper">
+            <button type="button" data-act="sale-step" data-step="-1" aria-label="Azalt">−</button>
+            <input type="number" id="saleUnringedInput" value="${saleDraft.unringed}" min="0" max="${maxUnringed}" readonly aria-label="Bileziksiz yavru adedi">
+            <button type="button" data-act="sale-step" data-step="1" aria-label="Artır">+</button>
+          </div>
+        </div>` : ''}`;
+
+    const price = Math.max(0, Number(el.salePriceInput.value) || 0);
+    el.saleTotalBox.classList.toggle('hidden', count === 0);
+    el.saleTotalBox.innerHTML = `<span>${count} yavru × ${money(price)}</span><b>${money(count * price)}</b>`;
+    const left = remainingChicks(clutch);
+    el.saleHint.textContent = count
+      ? `Kaydedince ${count} yavru ${cageInfoOf(pair).name} kafesinden düşer (${left} → ${left - count} yavru) ve ${money(count * price)} kasaya gelir olarak eklenir.`
+      : 'Satılan yavruları işaretleyin.';
+  }
+
+  function openSaleForm(preset = {}) {
+    el.saleForm.reset();
+    const options = sellableClutches();
+    el.saleIdInput.value = '';
+    el.saleSheetTitle.textContent = 'Yavru Satışı';
+    el.saleSubmitBtn.textContent = 'Satışı Kaydet';
+    el.deleteSaleBtn.classList.add('hidden');
+    el.saleClutchSelect.disabled = false;
+    el.saleClutchSelect.innerHTML = options.length
+      ? options.map((o) => `<option value="${esc(o.pair.id)}|${esc(o.clutch.id)}">${esc(cageInfoOf(o.pair).name)} · ${esc(o.pair.name)}${o.pair.clutches.length > 1 ? ` · ${o.no}. tur` : ''} (${remainingChicks(o.clutch)} yavru)</option>`).join('')
+      : '<option value="">Satılabilecek yavru yok</option>';
+    let chosen = options.find((o) => o.pair.id === preset.id && o.clutch.id === preset.clutch) || options.find((o) => o.pair.id === preset.id) || options[0];
+    if (chosen) el.saleClutchSelect.value = `${chosen.pair.id}|${chosen.clutch.id}`;
+    saleDraft = chosen ? { pairId: chosen.pair.id, clutchId: chosen.clutch.id, selected: new Set(), unringed: 0 } : null;
+    el.saleDateInput.value = todayIso();
+    el.saleDateInput.max = todayIso();
+    el.saleSubmitBtn.disabled = !chosen;
+    renderSaleDynamic();
+    openSheet(el.saleSheet);
+  }
+
+  function openSaleEdit(entry) {
+    el.saleForm.reset();
+    saleDraft = null;
+    el.saleIdInput.value = entry.id;
+    el.saleSheetTitle.textContent = 'Satışı Düzenle';
+    el.saleSubmitBtn.textContent = 'Kaydet';
+    el.saleSubmitBtn.disabled = false;
+    el.deleteSaleBtn.classList.remove('hidden');
+    el.saleClutchSelect.innerHTML = `<option>${esc([entry.cage, entry.pairName].filter(Boolean).join(' · ') || 'Silinmiş çift')}</option>`;
+    el.saleClutchSelect.disabled = true;
+    const bare = entry.count - entry.rings.length;
+    el.saleChicksBox.innerHTML = `<div class="pick-chips">${entry.rings.map((r) => `<span class="pick-chip active static">${esc(r)}</span>`).join('')}${bare > 0 ? `<span class="pick-chip active static">Bileziksiz ${bare}</span>` : ''}</div>`;
+    el.salePriceInput.value = entry.unitPrice || (entry.count ? Math.round((entry.amount / entry.count) * 100) / 100 : '');
+    el.saleDateInput.value = entry.date;
+    el.saleDateInput.max = todayIso();
+    el.saleBuyerInput.value = entry.buyer;
+    el.saleNoteInput.value = entry.note;
+    const price = Number(el.salePriceInput.value) || 0;
+    el.saleTotalBox.classList.remove('hidden');
+    el.saleTotalBox.innerHTML = `<span>${entry.count} yavru × ${money(price)}</span><b>${money(entry.count * price)}</b>`;
+    el.saleHint.textContent = 'Satılan yavruları değiştirmek için bu kaydı silip yeniden girin. Silince yavrular kafese geri döner.';
+    openSheet(el.saleSheet);
+  }
+
+  // ---- Gider / diğer gelir ----
+  let entryType = 'expense';
+  let entryCat = EXPENSE_CATS[0];
+
+  function renderEntryForm() {
+    el.entryTypeTabs.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === entryType));
+    const cats = entryType === 'expense' ? EXPENSE_CATS : INCOME_CATS;
+    if (!cats.includes(entryCat)) entryCat = cats[0];
+    el.entryCatLabel.textContent = entryType === 'expense' ? 'Nereye harcandı?' : 'Gelirin türü';
+    el.entryCatBox.innerHTML = cats.map((c) => `<button type="button" class="pick-chip ${c === entryCat ? 'active' : ''}" data-act="entry-cat" data-cat="${esc(c)}" aria-pressed="${c === entryCat}">${esc(c)}</button>`).join('');
+    const editing = Boolean(el.entryIdInput.value);
+    el.entrySubmitBtn.textContent = editing ? 'Kaydet' : (entryType === 'expense' ? 'Gideri Kaydet' : 'Geliri Kaydet');
+  }
+
+  function openEntryForm(type, entry = null) {
+    el.entryForm.reset();
+    entryType = entry ? entry.type : type;
+    entryCat = entry ? entry.category : (entryType === 'expense' ? EXPENSE_CATS[0] : INCOME_CATS[0]);
+    el.entryIdInput.value = entry ? entry.id : '';
+    el.entrySheetTitle.textContent = entry ? 'Kaydı Düzenle' : 'Yeni Kayıt';
+    el.entryAmountInput.value = entry ? entry.amount : '';
+    el.entryDescInput.value = entry ? entry.desc : '';
+    el.entryDateInput.value = entry ? entry.date : todayIso();
+    el.entryDateInput.max = todayIso();
+    el.deleteEntryBtn.classList.toggle('hidden', !entry);
+    renderEntryForm();
+    openSheet(el.entrySheet);
+  }
+
+  function deleteEntry(entry, sheet) {
+    const sale = entry.type === 'sale';
+    openConfirm('Kaydı Sil', sale ? `Bu satış silinsin mi? ${entry.count} yavru kafese geri döner ve ${money(entry.amount)} gelirden düşülür.` : `"${entryTitle(entry)}" kaydı (${money(entry.amount)}) silinsin mi?`, () => {
+      entry.deleted = true;
+      entry.updatedAt = nowIso();
+      commit();
+      closeSheet(sheet);
+      renderAll();
+      showToast(sale ? 'Satış silindi, yavrular kafese döndü.' : 'Kayıt silindi.');
+    }, 'Sil');
+  }
+
   /* ------------------------------ Kafesler ---------------------------- */
 
   let openCageKey = null;
 
   function hasChicks(clutch) {
     return Boolean(clutch && (clutch.chickCount > 0 || clutch.hatchDate));
+  }
+
+  // Yavrusu çıkmış ve hepsi satılmamış
+  function hasLiveChicks(clutch) {
+    return hasChicks(clutch) && !isSoldOut(clutch);
   }
 
   // "3", "K3", "Kafes 3", "kafes 3" aynı kafestir; "Kafes 1 / Tava A" gibi özel adlar olduğu gibi kalır
@@ -1630,7 +2070,7 @@
 
   // 'takildi' | 'takilmadi' | 'yok' (yavru yok)
   function ringStateOf(pairs) {
-    const withChicks = pairs.map(currentClutch).filter(hasChicks);
+    const withChicks = pairs.map(currentClutch).filter(hasLiveChicks);
     if (!withChicks.length) return 'yok';
     return withChicks.every((c) => c.ringed) ? 'takildi' : 'takilmadi';
   }
@@ -1665,14 +2105,19 @@
   // Kafesin rengi: 'yavru' (yeşil) | 'yumurta' (kırmızı, henüz çıkmadı) | 'bos' (beyaz)
   function cageSummary(cage) {
     let chicks = 0;
+    let sold = 0;
     let eggs = 0;
     let age = null;
     let incubating = null;
+    let live = false;
     cage.pairs.forEach((p) => {
       const c = currentClutch(p);
       if (!c) return;
       if (hasChicks(c)) {
-        chicks += c.chickCount;
+        sold += soldCount(c);
+        if (!hasLiveChicks(c)) return;
+        live = true;
+        chicks += remainingChicks(c);
         const a = chickAge(p);
         if (a && (age === null || a.days > age)) age = a.days;
       } else if (c.eggCount > 0 || c.incubationStartDate) {
@@ -1688,12 +2133,15 @@
       speciesCls: sameSpecies ? `sp-${first.speciesType}` : 'sp-mixed',
       name: cage.pairs.length === 1 ? first.name : `${cage.pairs.length} çift`
     };
-    if (chicks > 0 || cage.pairs.some((p) => hasChicks(currentClutch(p)))) {
-      return { ...info, kind: 'yavru', line1: `${chicks} yavru`, line2: age !== null ? `${age} günlük` : '', ring: ringStateOf(cage.pairs) };
+    if (live) {
+      const ageText = age !== null ? `${age} günlük` : '';
+      return { ...info, kind: 'yavru', line1: `${chicks} yavru`, line2: ageText, line3: sold ? `${sold} satıldı` : '', ring: ringStateOf(cage.pairs) };
     }
     if (eggs > 0 || incubating) {
       return { ...info, kind: 'yumurta', line1: eggs > 0 ? `${eggs} yumurta` : 'Yumurtada', line2: incubating ? `Kuluçka ${incubating}` : '', ring: 'yok' };
     }
+    // Yavruların hepsi satıldıysa kafes boş sayılır
+    if (sold > 0) return { ...info, kind: 'bos', line1: 'Satıldı', line2: `${sold} yavru`, ring: 'yok' };
     const pr = cage.pairs.length === 1 ? getProgress(first) : null;
     return { ...info, kind: 'bos', line1: pr ? pr.label.replace('. gün', '') : STATUS_LABELS[first.status], line2: '', ring: 'yok' };
   }
@@ -1722,6 +2170,7 @@
             <span class="cage-name">${esc(sum.name)}</span>
             <span class="cage-l1">${esc(sum.line1)}</span>
             <span class="cage-l2">${esc(sum.line2)}</span>
+            ${sum.line3 ? `<span class="cage-l2">${esc(sum.line3)}</span>` : ''}
           </span>
           ${band}
         </button>`;
@@ -1747,17 +2196,20 @@
       const age = chickAge(pair);
       let chicks;
       if (hasChicks(clutch)) {
-        const rings = clutch.chicks.length
-          ? `<div class="ring-chips">${clutch.chicks.map((y) => `<span class="ring-chip static">${esc(y.ring)}</span>`).join('')}</div>`
-          : '<p class="muted-text">Bilezik numarası girilmedi.</p>';
+        const liveRings = clutch.chicks.filter((y) => !isChickSold(clutch, y.id));
+        const sold = soldCount(clutch);
+        const rings = liveRings.length
+          ? `<div class="ring-chips">${liveRings.map((y) => `<span class="ring-chip static">${esc(y.ring)}</span>`).join('')}</div>`
+          : (hasLiveChicks(clutch) ? '<p class="muted-text">Bilezik numarası girilmedi.</p>' : '');
         chicks = `
           <div class="stats-grid">
-            <div class="stat-box"><strong>${clutch.chickCount}</strong><span>Yavru</span></div>
+            <div class="stat-box"><strong>${remainingChicks(clutch)}</strong><span>Yavru</span></div>
             <div class="stat-box"><strong>${age ? age.days : '–'}</strong><span>Günlük</span></div>
-            <div class="stat-box"><strong>${clutch.chicks.length}</strong><span>Bilezik no</span></div>
+            <div class="stat-box"><strong>${sold}</strong><span>Satıldı</span></div>
           </div>
           ${rings}
-          ${ringToggleHtml(pair, clutch)}`;
+          ${hasLiveChicks(clutch) ? ringToggleHtml(pair, clutch) : '<p class="muted-text">Bu turun yavrularının hepsi satıldı.</p>'}
+          ${hasLiveChicks(clutch) ? `<button type="button" class="btn btn-sm btn-primary w-full" data-act="add-sale" data-id="${esc(pair.id)}" data-clutch="${esc(clutch.id)}">Yavru Sat</button>` : ''}`;
       } else {
         const progress = getProgress(pair);
         chicks = `<p class="muted-text">${progress ? esc(progress.label) + '. ' : ''}Bu çiftte şu an yavru yok.</p>`;
@@ -1798,6 +2250,7 @@
     renderPairs();
     renderCare();
     renderCages();
+    renderKasa();
     renderSettings();
     renderDetail();
     renderCageSheet();
@@ -1846,7 +2299,8 @@
       routines: s.routines,
       careLogs: s.careLogs,
       kurPlan: s.kurPlan,
-      rules: s.rules
+      rules: s.rules,
+      ledger: s.ledger
     };
   }
 
@@ -2020,6 +2474,7 @@
       else btn.removeAttribute('aria-current');
     });
     el.addPairFab.classList.toggle('hidden', tabName !== 'pairs');
+    el.settingsBtn.classList.toggle('active', tabName === 'settings');
     renderHeader();
     if (tabName === 'care') renderCare();
     window.scrollTo(0, 0);
@@ -2143,6 +2598,10 @@
       const c = findClutch(d);
       const chick = c && c.clutch.chicks.find((y) => y.id === d.chick);
       if (!chick) return;
+      if (isChickSold(c.clutch, chick.id)) {
+        showToast('Bu yavru satılmış. Önce Kasa\'daki satış kaydını silin.');
+        return;
+      }
       openConfirm('Bileziği Sil', `${chick.ring} numaralı yavru kaydı silinsin mi?`, () => {
         c.clutch.chicks = c.clutch.chicks.filter((y) => y.id !== chick.id);
         touchPair(c.pair);
@@ -2173,6 +2632,37 @@
     'sug-newclutch': (d) => { const p = findPair(d.id); if (p) openClutchForm(p); },
     'toggle-routine': (d) => toggleRoutine(d.id),
     'open-cage': (d) => openCage(d.cage),
+    'add-sale': (d) => openSaleForm({ id: d.id, clutch: d.clutch }),
+    'add-income': () => openEntryForm('income'),
+    'add-expense': () => openEntryForm('expense'),
+    'edit-entry': (d) => {
+      const entry = ledgerEntries().find((e) => e.id === d.id);
+      if (!entry) return;
+      if (entry.type === 'sale') openSaleEdit(entry); else openEntryForm(entry.type, entry);
+    },
+    'kasa-mode': (d) => { kasaMode = d.mode; renderKasa(); },
+    'kasa-step': (d) => {
+      const step = Number(d.step);
+      if (kasaMode === 'year') kasaYear += step;
+      else {
+        kasaMonth += step;
+        if (kasaMonth < 0) { kasaMonth = 11; kasaYear -= 1; }
+        if (kasaMonth > 11) { kasaMonth = 0; kasaYear += 1; }
+      }
+      renderKasa();
+    },
+    'sale-toggle': (d) => {
+      if (!saleDraft) return;
+      if (saleDraft.selected.has(d.chick)) saleDraft.selected.delete(d.chick); else saleDraft.selected.add(d.chick);
+      renderSaleDynamic();
+    },
+    'sale-step': (d) => {
+      if (!saleDraft) return;
+      saleDraft.unringed = Math.max(0, saleDraft.unringed + Number(d.step));
+      renderSaleDynamic();
+    },
+    'entry-cat': (d) => { entryCat = d.cat; renderEntryForm(); },
+    'export-kasa': () => exportKasa(),
     'set-ringed': (d) => {
       const c = findClutch(d);
       if (!c) return;
@@ -2415,6 +2905,11 @@
     egg = Math.max(egg, fertile);
 
     const existing = id ? pair.clutches.find((c) => c.id === id) : null;
+    if (existing && chick < soldCount(existing)) {
+      showToast(`Bu turdan ${soldCount(existing)} yavru satılmış; sayı bundan az olamaz.`);
+      el.clutchChickInput.focus();
+      return;
+    }
     if (existing && chick < existing.chicks.length) {
       showToast(`Bu turda ${existing.chicks.length} bilezikli yavru var; sayı bundan az olamaz.`);
       el.clutchChickInput.focus();
@@ -2625,6 +3120,109 @@
     e.preventDefault();
     if (importJsonString(el.pasteJsonTextarea.value.trim())) closeSheet(el.pasteSheet);
   });
+
+  el.saleClutchSelect.addEventListener('change', () => {
+    const [pairId, clutchId] = el.saleClutchSelect.value.split('|');
+    saleDraft = pairId && clutchId ? { pairId, clutchId, selected: new Set(), unringed: 0 } : null;
+    renderSaleDynamic();
+  });
+
+  el.salePriceInput.addEventListener('input', () => {
+    if (saleDraft) { renderSaleDynamicTotalsOnly(); return; }
+    const entry = ledgerEntries().find((e) => e.id === el.saleIdInput.value);
+    if (!entry) return;
+    const price = Math.max(0, Number(el.salePriceInput.value) || 0);
+    el.saleTotalBox.innerHTML = `<span>${entry.count} yavru × ${money(price)}</span><b>${money(entry.count * price)}</b>`;
+  });
+
+  // Fiyat yazarken seçim kutuları yeniden çizilmesin (odak bozulmasın)
+  function renderSaleDynamicTotalsOnly() {
+    const ctx = saleContext();
+    if (!ctx) return;
+    const count = saleDraft.selected.size + saleDraft.unringed;
+    const price = Math.max(0, Number(el.salePriceInput.value) || 0);
+    el.saleTotalBox.classList.toggle('hidden', count === 0);
+    el.saleTotalBox.innerHTML = `<span>${count} yavru × ${money(price)}</span><b>${money(count * price)}</b>`;
+    const left = remainingChicks(ctx.clutch);
+    if (count) el.saleHint.textContent = `Kaydedince ${count} yavru ${cageInfoOf(ctx.pair).name} kafesinden düşer (${left} → ${left - count} yavru) ve ${money(count * price)} kasaya gelir olarak eklenir.`;
+  }
+
+  el.saleForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const price = Math.round(Math.max(0, Number(el.salePriceInput.value) || 0) * 100) / 100;
+    const date = cleanDate(el.saleDateInput.value) || todayIso();
+    if (date > todayIso()) { showToast('Satış tarihi gelecekte olamaz.'); return; }
+    if (!(price > 0)) { showToast('Yavru başı fiyatı yazın.'); el.salePriceInput.focus(); return; }
+    const buyer = el.saleBuyerInput.value.trim();
+    const note = el.saleNoteInput.value.trim();
+
+    const editing = ledgerEntries().find((x) => x.id === el.saleIdInput.value);
+    if (editing) {
+      Object.assign(editing, { unitPrice: price, amount: Math.round(price * editing.count * 100) / 100, date, buyer: cleanStr(buyer, 60), note: cleanStr(note, 160), updatedAt: nowIso() });
+      commit();
+      closeSheet(el.saleSheet);
+      renderAll();
+      showToast('Satış güncellendi.');
+      return;
+    }
+
+    const ctx = saleContext();
+    if (!ctx) { showToast('Satılabilecek yavru yok.'); return; }
+    const { pair, clutch } = ctx;
+    const ids = [...saleDraft.selected].filter((id) => clutch.chicks.some((y) => y.id === id) && !isChickSold(clutch, id));
+    const count = ids.length + saleDraft.unringed;
+    if (count < 1) { showToast('Satılan yavruları işaretleyin.'); return; }
+    if (count > remainingChicks(clutch)) { showToast('Kafeste bu kadar yavru yok.'); return; }
+    const ts = nowIso();
+    state.ledger.push(normalizeEntry({
+      id: uid('kasa'), type: 'sale', date, amount: price * count, unitPrice: price,
+      category: SPECIES_LABELS[pair.speciesType], buyer, note,
+      pairId: pair.id, clutchId: clutch.id, chickIds: ids, unringed: saleDraft.unringed,
+      pairName: pair.name, cage: cageInfoOf(pair).name, species: pair.speciesType,
+      rings: ids.map((id) => clutch.chicks.find((y) => y.id === id).ring),
+      createdAt: ts, updatedAt: ts
+    }, ts));
+    commit();
+    closeSheet(el.saleSheet);
+    renderAll();
+    showToast(`${count} yavru satıldı, ${money(price * count)} kasaya eklendi.`);
+  });
+
+  el.deleteSaleBtn.addEventListener('click', () => {
+    const entry = ledgerEntries().find((x) => x.id === el.saleIdInput.value);
+    if (entry) deleteEntry(entry, el.saleSheet);
+  });
+
+  el.entryTypeTabs.addEventListener('click', (e) => {
+    const b = e.target.closest('.seg-btn');
+    if (!b) return;
+    entryType = b.dataset.type;
+    renderEntryForm();
+  });
+
+  el.entryForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const amount = Math.round(Math.max(0, Number(el.entryAmountInput.value) || 0) * 100) / 100;
+    if (!(amount > 0)) { showToast('Tutarı yazın.'); el.entryAmountInput.focus(); return; }
+    const date = cleanDate(el.entryDateInput.value) || todayIso();
+    if (date > todayIso()) { showToast('Tarih gelecekte olamaz.'); return; }
+    const fields = { type: entryType, amount, category: entryCat, desc: cleanStr(el.entryDescInput.value.trim(), 120), date };
+    const editing = ledgerEntries().find((x) => x.id === el.entryIdInput.value);
+    const ts = nowIso();
+    if (editing) Object.assign(editing, fields, { updatedAt: ts });
+    else state.ledger.push(normalizeEntry({ ...fields, id: uid('kasa'), createdAt: ts, updatedAt: ts }, ts));
+    commit();
+    closeSheet(el.entrySheet);
+    renderAll();
+    showToast(editing ? 'Kayıt güncellendi.' : (entryType === 'expense' ? `${money(amount)} gider kaydedildi.` : `${money(amount)} gelir kaydedildi.`));
+  });
+
+  el.deleteEntryBtn.addEventListener('click', () => {
+    const entry = ledgerEntries().find((x) => x.id === el.entryIdInput.value);
+    if (entry) deleteEntry(entry, el.entrySheet);
+  });
+
+  el.settingsBtn.addEventListener('click', () => switchTab('settings'));
 
   el.excelButtons.addEventListener('click', (e) => {
     const b = e.target.closest('[data-export]');

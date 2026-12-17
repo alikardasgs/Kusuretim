@@ -164,3 +164,18 @@ Bakım listesindeki her satırın sağındaki **kalem** ile bakımın adını ve
 | Takvim: hata… | `anahtarOlustur`'u bir kez daha çalıştırıp takvim iznini onaylayın. |
 
 Anahtarı kaybederseniz veya biriyle paylaştıysanız `anahtarOlustur`'u yeniden çalıştırın; eski anahtar iptal olur, yenisini cihazlarınıza girersiniz.
+
+## Kasa (satış, gelir, gider)
+
+Alt menüdeki **Kasa** sekmesi paranın hesabını tutar. Ayarlar artık sağ üstteki dişli simgesinde.
+
+- **+ Satış:** Çifti seçin, satılan yavruların bilezik numaralarına dokunun (bileziksiz yavrular için adet girin), yavru başı fiyatı yazın. Kaydedince yavrular kafesten düşer, para kasaya gelir yazılır. Aynı düğme çift detayında ve kafes penceresinde **Yavru Sat** adıyla da var.
+- **+ Gider:** Tutarı yazın, nereye harcandığını seçin (Yem, Vitamin / İlaç, Kafes / Malzeme, Bilezik, Veteriner, Kuş alımı, Diğer).
+- **+ Gelir:** Yavru satışı dışındaki gelirler (örneğin damızlık kuş satışı).
+- **Aylık / Yıllık / Toplam:** Üstteki düğmelerle dönemi seçin, oklarla ay ya da yıl değiştirin. Koyu kutuda o dönemin kârı ya da zararı görünür.
+- Bir kayda dokunarak düzeltebilir ya da silebilirsiniz. **Satışı silerseniz yavrular kafese geri döner.**
+- Bir kafesteki yavruların hepsi satılınca kafes kutusu beyaza döner. Satılan yavrular çiftin üretim sayılarında (Üretim Özeti, Excel) kalmaya devam eder.
+- **Kasayı Excel'e Aktar:** "Kasa Hareketleri" ve "Aylık Özet" sayfalarını verir. "Tüm Kuşları Excel'e Aktar" dosyasında da bu iki sayfa bulunur.
+- Kasa kayıtları diğer verilerle birlikte eşitlenir. Apps Script'i güncellerseniz E-Tablo'da **Kasa** adlı bir sayfa da oluşur (güncellemeseniz de kayıtlar eşitlenir, yalnızca bu sayfa oluşmaz).
+
+**Önemli:** Uygulamayı kullandığınız bütün telefonlarda yeni sürüm açılmış olmalı. Eski sürümde kalan bir cihaz kayıt yaparsa kasa kayıtlarını buluta yazarken düşürebilir.

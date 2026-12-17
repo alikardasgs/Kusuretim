@@ -35,6 +35,7 @@ const CLUTCH_SHEET_NAME = 'Kuluçka Turları';
 const CHICKS_SHEET_NAME = 'Yavrular';
 const CARE_SHEET_NAME = 'Bakım Kayıtları';
 const KUR_SHEET_NAME = 'Kür Programı';
+const KASA_SHEET_NAME = 'Kasa';
 const CHUNK_SIZE = 40000;          // Hücre sınırı (50.000 karakter) altında kalmak için
 const MAX_BODY_CHARS = 3000000;
 const MAX_HISTORY_CHUNKS = 20;
@@ -362,6 +363,26 @@ function syncReadableSheets_(ss, state) {
   const kurRows = [];
   for (let d = 0; d < 30; d++) kurRows.push([d + 1, String(kurDays[d] || '')]);
   writeTable_(ss, KUR_SHEET_NAME, ['Gün', 'Uygulama'], kurRows, [1]);
+
+  // Kasa: satışlar, diğer gelirler ve giderler (yeniden eskiye)
+  const TYPE_LABELS = { sale: 'Yavru satışı', income: 'Diğer gelir', expense: 'Gider' };
+  const ledger = (Array.isArray(state.ledger) ? state.ledger : []).filter(function (e) { return e && !e.deleted; });
+  ledger.sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
+  let gelir = 0, gider = 0;
+  const kasaRows = ledger.map(function (e) {
+    const amount = num_(e.amount);
+    const isExpense = e.type === 'expense';
+    if (isExpense) gider += amount; else gelir += amount;
+    return [
+      e.date || '', TYPE_LABELS[e.type] || '', e.type === 'sale' ? (SPECIES_LABELS[e.species] || e.category || '') : (e.category || ''),
+      e.desc || '', e.pairName || '', (Array.isArray(e.rings) ? e.rings : []).join(', '), e.buyer || '',
+      e.type === 'sale' ? num_(e.count) : '', isExpense ? '' : amount, isExpense ? amount : '', e.note || ''
+    ];
+  });
+  if (kasaRows.length) kasaRows.push(['TOPLAM', '', '', '', '', '', '', '', gelir, gider, 'Kâr/Zarar: ' + (gelir - gider)]);
+  writeTable_(ss, KASA_SHEET_NAME,
+    ['Tarih', 'Tür', 'Kategori', 'Açıklama', 'Çift', 'Yavru Bilezik No', 'Alıcı', 'Adet', 'Gelir (₺)', 'Gider (₺)', 'Not'],
+    kasaRows, [8, 9, 10]);
 }
 
 /* ======================== GOOGLE TAKVİM ========================= */
